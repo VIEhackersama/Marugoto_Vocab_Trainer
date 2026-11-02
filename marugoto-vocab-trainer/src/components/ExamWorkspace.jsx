@@ -19,11 +19,15 @@ function download(name, value, type = 'application/json') {
 
 export function ExamContent({ value, furigana = false, blank }) {
   if (value == null) return null;
+  // Split by script rather than guessing the language of an entire paragraph.
+  // Script_Extensions includes Japanese punctuation and the long vowel mark.
+  const renderRun = (text, key) => text.split(/([\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}]+\p{Mark}*)/u).map((part, i) =>
+    part && <span key={`${key}-${i}`} className={i % 2 ? 'exam-text-ja' : 'exam-text-default'} lang={i % 2 ? 'ja' : undefined}>{part}</span>);
   const renderText = (text, key) => blank ? text.split(/(\{\{[A-Za-z0-9][A-Za-z0-9_.:-]*}})/g).map((part, i) =>
-    part.startsWith('{{') && part.endsWith('}}') ? <React.Fragment key={`${key}-${i}`}>{blank(part.slice(2, -2))}</React.Fragment> : part) : text;
+    part.startsWith('{{') && part.endsWith('}}') ? <React.Fragment key={`${key}-${i}`}>{blank(part.slice(2, -2))}</React.Fragment> : renderRun(part, `${key}-${i}`)) : renderRun(text, key);
   if (typeof value === 'string') return <>{renderText(value, 'text')}</>;
   return <>{value.map((token, index) => token.reading
-    ? <ruby key={index}>{token.text}{furigana && <rt>{token.reading}</rt>}</ruby>
+    ? <ruby key={index} lang="ja">{renderRun(token.text, index)}{furigana && <rt>{token.reading}</rt>}</ruby>
     : <React.Fragment key={index}>{renderText(token.text, index)}</React.Fragment>)}</>;
 }
 
@@ -46,8 +50,8 @@ function DisplaySettings({ prefs, setPrefs }) {
       <label>Giãn dòng: {prefs.lineHeight.toFixed(1)}<input aria-label="Giãn dòng bài thi" type="range" min="1.5" max="2.2" step="0.1" value={prefs.lineHeight} onChange={e => update({ lineHeight: e.target.value })}/></label>
       <label className="exam-check-label"><input type="checkbox" checked={prefs.furigana} onChange={e => update({ furigana: e.target.checked })}/>Hiện furigana</label>
     </div>
-    <p className="exam-paper exam-font-preview" lang="ja"><ExamContent value={[{ text: '試験', reading: 'しけん' }, { text: 'の文字を読みましょう。' }]} furigana={prefs.furigana}/></p>
-    <small>Áp dụng cho chữ trong đoạn đọc, câu hỏi, lựa chọn và ô trả lời. Font lấy từ máy đang dùng; nếu chưa cài, trình duyệt dùng font dự phòng.</small>
+    <p className="exam-paper exam-font-preview"><ExamContent value={[{ text: '試験', reading: 'しけん' }, { text: 'の文字を読みましょう。' }]} furigana={prefs.furigana}/></p>
+    <small>Font tiếng Nhật áp dụng cho chữ Nhật trong đoạn đọc, câu hỏi, lựa chọn, giải thích và ô trả lời. Chữ Việt giữ font mặc định. Font lấy từ máy đang dùng; nếu chưa cài, trình duyệt dùng font dự phòng.</small>
   </details>;
 }
 
@@ -63,7 +67,7 @@ function QuestionFeedback({ question, result, furigana }) {
     <strong>{result.kind === 'REFERENCE' ? 'Đáp án tham khảo · không tính điểm' : `${result.correct ? 'Chính xác' : result.score > 0 ? 'Đúng một phần' : 'Chưa đúng'} · ${result.score}/${result.maxScore} điểm`}</strong>
     <div className="exam-paper">
       {question.type === 'single_choice' && <p>Đáp án: <ExamContent value={question.options.find(o => o.id === result.correctOptionId)?.text} furigana={furigana}/></p>}
-      {question.type === 'fill_blank' && <ul>{question.blanks.map((b, i) => <li key={b.id}>Ô {i + 1}: {result.blanks[b.id].acceptedAnswers.join(' / ')} — {result.blanks[b.id].correct ? 'đúng' : 'chưa đúng'}</li>)}</ul>}
+      {question.type === 'fill_blank' && <ul>{question.blanks.map((b, i) => <li key={b.id}>Ô {i + 1}: <ExamContent value={result.blanks[b.id].acceptedAnswers.join(' / ')} furigana={furigana}/> — {result.blanks[b.id].correct ? 'đúng' : 'chưa đúng'}</li>)}</ul>}
       {result.modelAnswer && <p><ExamContent value={result.modelAnswer} furigana={furigana}/></p>}
       <p><ExamContent value={result.explanation} furigana={furigana}/></p>
     </div>
@@ -257,7 +261,7 @@ export function ExamWorkspace({ active }) {
         })}</div><p>Viền chấm: đánh dấu xem lại<br/>Xanh: đã trả lời / đúng<br/>Đỏ: chưa đúng · vàng: đúng một phần<br/>Xám: tự luận, tự đối chiếu</p>
       </aside><div className="exam-question-body" key={currentItem.question.id}>
         <div className="exam-section-heading"><span>{currentItem.section.title}</span></div>
-        {currentItem.section.passage && <div className="exam-passage"><h3>Đoạn đọc</h3><div className="exam-paper" lang="ja"><ExamContent value={currentItem.section.passage} furigana={prefs.furigana}/></div></div>}
+        {currentItem.section.passage && <div className="exam-passage"><h3>Đoạn đọc</h3><div className="exam-paper"><ExamContent value={currentItem.section.passage} furigana={prefs.furigana}/></div></div>}
         {(() => {
           const q = currentItem.question; const result = attempt.results[q.id]; const locked = disabled || Boolean(result); const answer = session.answers[q.id];
           const inputBlank = id => <BlankAnswer aria-label={`Câu ${current + 1}, ô ${q.blanks.findIndex(b => b.id === id) + 1}`} autoComplete="off" spellCheck="false" disabled={locked} value={answer?.[id] || ''} state={result?.blanks?.[id] ? result.blanks[id].correct ? 'correct' : 'incorrect' : undefined}
@@ -265,7 +269,7 @@ export function ExamWorkspace({ active }) {
             onChange={e => { session.edit(q.id, { ...session.answers[q.id], [id]: e.target.value }); if (composing.current) clearTimeout(session.timer); }}/ >;
           return <article className="exam-panel exam-question" ref={questionPanel} tabIndex={-1} aria-label={`Câu ${current + 1}`}><div className="exam-question-heading"><h3>Câu {current + 1}<span>{TYPE_LABEL[q.type]}</span></h3>
             <button disabled={disabled} className="button-secondary" aria-pressed={session.flagged.includes(q.id)} onClick={() => session.toggleFlag(q.id)}>{session.flagged.includes(q.id) ? 'Bỏ đánh dấu' : 'Đánh dấu xem lại'}</button></div>
-            <div className="exam-paper" lang="ja">
+            <div className="exam-paper">
               <div className="exam-prompt"><ExamContent value={q.prompt} furigana={prefs.furigana} blank={q.type === 'fill_blank' ? inputBlank : undefined}/>{q.promptTranslationEn && <p className="exam-prompt-translation" lang="en">{q.promptTranslationEn}</p>}</div>
               {q.type === 'single_choice' && <fieldset className="exam-options" disabled={locked}><legend className="sr-only">Chọn đáp án câu {current + 1}</legend>{q.options.map((option, i) => <label key={option.id} className={`${answer === option.id ? 'selected' : ''} ${result?.correctOptionId === option.id ? 'correct' : ''} ${result?.correct === false && answer === option.id ? 'incorrect' : ''}`}>
                 <input type="radio" name={`exam-${attempt.id}-${q.id}`} checked={answer === option.id} onChange={() => session.edit(q.id, option.id)}/><span className="exam-option-letter">{String.fromCharCode(65 + i)}</span><span><ExamContent value={option.text} furigana={prefs.furigana}/></span></label>)}</fieldset>}

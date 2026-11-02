@@ -49,6 +49,13 @@ try {
       for (const family of families) assert.equal(normalizeFamily(family), normalizeFamily(EXAM_FONTS[font]), selector + ' must use ' + font);
     }
   };
+  const assertDefaultFonts = async (...selectors) => {
+    for (const selector of selectors) {
+      const families = await scope.locator(selector).evaluateAll(elements => elements.map(el => getComputedStyle(el).fontFamily));
+      assert.ok(families.length, 'Missing default font target: ' + selector);
+      for (const family of families) assert.equal(normalizeFamily(family), normalizeFamily(navFont), 'Vietnamese must keep the default font');
+    }
+  };
   const postmanAttempt = (attemptId, name) => postman(['GET', apiBase + '/api/exam-attempts/' + attemptId], name);
   await enter(page);
   const navFont = await page.locator('.app-header').evaluate(el => getComputedStyle(el).fontFamily);
@@ -76,7 +83,7 @@ try {
   assert.equal(await scope.getByText('Chọn đáp án phù hợp hoặc điền vào chỗ trống.', { exact: true }).count(), 0);
   for (const font of Object.keys(EXAM_FONTS)) {
     await scope.getByLabel('Font chữ tiếng Nhật').selectOption(font);
-    await assertExamFonts('.exam-font-preview', '.exam-font-preview ruby', '.exam-prompt', '.exam-prompt ruby', '.exam-prompt rt', '.exam-options label > span:last-child');
+    await assertExamFonts('.exam-font-preview .exam-text-ja', '.exam-font-preview ruby', '.exam-prompt .exam-text-ja', '.exam-prompt ruby', '.exam-prompt rt', '.exam-options .exam-text-ja');
     assert.equal(await page.locator('.app-header').evaluate(el => getComputedStyle(el).fontFamily), navFont);
   }
   await scope.getByLabel('Font chữ tiếng Nhật').selectOption('Noto Serif JP');
@@ -95,7 +102,7 @@ try {
   await growingBlank.fill('静かではありませんでした。'.repeat(5));
   for (const font of ['MS Mincho', 'Yu Mincho', 'Noto Serif JP', 'Yu Gothic', 'Mặc định']) {
     await scope.getByLabel('Font chữ tiếng Nhật').selectOption(font);
-    await assertExamFonts('.exam-prompt', '.exam-blank textarea', '.exam-blank-mirror');
+    await assertExamFonts('.exam-prompt .exam-text-ja', '.exam-blank textarea', '.exam-blank-mirror');
     const wrapped = await fitsBlank();
     assert.ok(wrapped.horizontal && wrapped.vertical, `Long answers must remain fully visible with ${font}`);
     assert.ok(wrapped.height > singleLine.height * 2, 'Long mobile answers must wrap and grow vertically');
@@ -115,13 +122,13 @@ try {
   await question(3); assert.ok(await scope.locator('.exam-passage').isVisible());
   for (const font of Object.keys(EXAM_FONTS)) {
     await scope.getByLabel('Font chữ tiếng Nhật').selectOption(font);
-    await assertExamFonts('.exam-passage .exam-paper', '.exam-passage ruby', '.exam-passage rt', '.exam-prompt', '.exam-options label > span:last-child');
+    await assertExamFonts('.exam-passage .exam-text-ja', '.exam-passage ruby', '.exam-passage rt', '.exam-prompt .exam-text-ja', '.exam-options .exam-text-ja');
   }
   await page.screenshot({ path: path.join(output, 'japanese-font-reading.png'), fullPage: true });
   await scope.getByLabel('Font chữ tiếng Nhật').selectOption('Noto Serif JP');
   await scope.getByRole('radio').nth(1).check();
   await question(4); await scope.getByLabel('Câu 4, ô 1').fill('バス');
-  await question(5); await assertExamFonts('.exam-essay-label textarea'); const essay = scope.getByRole('textbox', { name: 'Bài viết câu 5' });
+  await question(5); await assertExamFonts('.exam-essay-label textarea'); await assertDefaultFonts('.exam-prompt .exam-text-default'); const essay = scope.getByRole('textbox', { name: 'Bài viết câu 5' });
   await essay.dispatchEvent('compositionstart'); await essay.fill('私はアンです。学生です。ベトナム人です。'); await essay.dispatchEvent('compositionend');
   await page.route('**/api/exam-attempts/*/pause', route => route.fulfill({ status: 503, json: { error: 'Mất kết nối thử nghiệm' } }));
   await scope.getByRole('button', { name: 'Tạm dừng', exact: true }).click();
@@ -167,6 +174,12 @@ try {
   await scope.getByRole('button', { name: 'Bắt đầu làm bài' }).click(); await scope.getByRole('radio').nth(1).check();
   await scope.getByRole('button', { name: 'Kiểm tra câu', exact: true }).click(); await scope.getByText('Câu đã khóa.', { exact: true }).waitFor();
   assert.equal(await scope.getByRole('radio').nth(0).isDisabled(), true); assert.ok((await scope.locator('.exam-feedback').innerText()).includes('0/2'));
+  for (const font of Object.keys(EXAM_FONTS)) {
+    await scope.getByLabel('Font chữ tiếng Nhật').selectOption(font);
+    await assertExamFonts('.exam-feedback .exam-text-ja');
+    await assertDefaultFonts('.exam-feedback .exam-text-default', '.exam-feedback .exam-paper');
+  }
+  await scope.getByLabel('Font chữ tiếng Nhật').selectOption('Noto Serif JP');
   assert.equal(await scope.locator('.exam-question-map button.graded-incorrect').count(), 1);
   assert.equal(await scope.locator('.exam-review').count(), 0, 'Do not expose results for unchecked questions');
   await question(2); await scope.getByLabel('Câu 2, ô 1').fill('で'); await scope.getByLabel('Câu 2, ô 2').fill('を');

@@ -46,20 +46,22 @@ CẤU TRÚC
 - Với đề tập trung từ vựng, mỗi câu phải có promptTranslationEn: một chuỗi dịch tiếng Anh đầy đủ toàn bộ câu/ngữ cảnh và yêu cầu trả lời trong prompt. Đây là hỗ trợ hiểu đề, không phải chỉ dịch riêng từ đích hoặc lời giải sau khi chấm.
 - Giao diện đặt bản dịch ngay dưới câu tiếng Nhật, trước các lựa chọn nếu có, dùng chữ nhỏ rõ rệt (khoảng một nửa cỡ chữ Nhật, trong khoảng 11–16px). Chỉ dùng trường promptTranslationEn; không chèn HTML, CSS, Markdown hoặc ghép bản dịch vào prompt.
 - Dùng câu nền và ngữ pháp đã học. Nếu chưa biết chắc phạm vi, dùng cấu trúc đơn giản; không lấy việc đoán từ mới/ngữ pháp chưa học trong câu dẫn làm độ khó của bài từ vựng. Nếu dùng passage, đính kèm bản dịch đầy đủ của đoạn ngữ cảnh liên quan trong promptTranslationEn của câu; không tự tạo passageTranslationEn vì schema chưa hỗ trợ.
-- Phải kết hợp single_choice và fill_blank tự nhập cách đọc kana; không ra đề từ vựng toàn trắc nghiệm. Tỷ lệ theo yêu cầu số câu và mục tiêu, nhưng cả hai dạng đều phải xuất hiện.
-- Câu tự điền phải in rõ từ tiếng Nhật cần kiểm tra; chỉ để ô trống cho cách đọc. Với từ viết bằng kanji, yêu cầu hiragana; với từ vay mượn, ghi rõ nếu yêu cầu katakana. acceptedAnswers chỉ chứa cách đọc kana hợp lệ, không thêm romaji/kanji hoặc lỗi chính tả để nới chấm.
-- Tuyệt đối không gắn reading/furigana hoặc viết kana/romaji đáp án cạnh từ đích đang kiểm tra cách đọc, kể cả khi người dùng bật furigana. Với từ vốn chỉ viết bằng kana, không ra câu chỉ cần chép lại nguyên cách đọc đã in sẵn; chọn từ đích hoặc dạng câu khác.
+- Phải kết hợp single_choice và fill_blank tự nhớ từ rồi nhập kana; không ra đề từ vựng toàn trắc nghiệm. Tỷ lệ theo yêu cầu số câu và mục tiêu, nhưng cả hai dạng đều phải xuất hiện.
+- Với fill_blank yêu cầu điền kana, luôn cung cấp gợi ý nghĩa tiếng Anh trong promptTranslationEn, ngoài bản dịch đầy đủ của ngữ cảnh/yêu cầu nếu có. Đây là bài nhớ lại từ tiếng Nhật từ nghĩa, không phải chỉ đọc lại chữ Hán đã in.
+- Bỏ hoàn toàn từ tiếng Nhật đích trong ngoặc hoặc dấu trích dẫn như 「歩く」, (歩く), （歩く）, và không chuyển nó sang chỗ khác trong prompt, promptTranslationEn hay passage liên quan. Không in kanji, kana, romaji, một phần từ, token reading/furigana hoặc chữ đầu làm gợi ý cho đáp án. Nếu có câu ngữ cảnh, thay toàn bộ từ đích bằng placeholder; không để nguyên từ đích trong câu rồi hỏi lại cách đọc.
+- Mẫu đúng: prompt chỉ có yêu cầu ghi kana và {{reading}}, promptTranslationEn là "to walk; to go on foot. Write one Japanese verb in hiragana (dictionary form).". Không viết "「歩く」の読み方を…" hoặc "Write the reading of 歩く". Với từ vay mượn, ghi rõ nếu yêu cầu katakana. Từ vốn viết bằng kana vẫn dùng được nếu chỉ cho nghĩa tiếng Anh, không in sẵn đáp án để chép lại.
+- Gợi ý tiếng Anh phải đủ rõ để xác định nghĩa và dạng cần nhập, chẳng hạn nghĩa cụ thể của từ nhiều nghĩa, danh từ hay động từ ở dạng từ điển. Nếu nhiều từ đã học đều phù hợp, làm rõ ngữ cảnh hoặc liệt kê đầy đủ đáp án kana hợp lệ trong acceptedAnswers; không dùng kanji đích để giải quyết sự mơ hồ. Không thêm romaji/kanji hoặc lỗi chính tả để nới chấm.
 - Bản dịch không được chứa cách đọc kana/romaji hay ký hiệu chỉ đáp án đúng. Nếu bản dịch đầy đủ làm lộ đáp án của câu chọn nghĩa, đổi sang dạng chọn cách đọc/chọn từ Nhật theo nghĩa hoặc tự điền kana; không cắt mất bản dịch để giữ câu chọn nghĩa đó. Không coi điểm của dạng được hỗ trợ nghĩa là phép đo độc lập về khả năng tự nhớ nghĩa.
 - Với đề tập trung ngữ pháp, không tự áp dụng yêu cầu bản dịch tiếng Anh; chỉ thêm khi người dùng yêu cầu hoặc cần hỗ trợ đã được thống nhất.
 
-VÍ DỤ CÂU TỰ ĐIỀN CÁCH ĐỌC TRONG ĐỀ TỪ VỰNG
+VÍ DỤ CÂU NHỚ TỪ VÀ TỰ ĐIỀN KANA TRONG ĐỀ TỪ VỰNG
 {
   "id": "kana-q1",
   "type": "fill_blank",
-  "prompt": "学校へ行きます。「学校」の読み方をひらがなで書いてください。\n{{reading}}",
-  "promptTranslationEn": "I go to school. Write the reading of “学校” in hiragana.",
-  "blanks": [{"id":"reading","acceptedAnswers":["がっこう"],"points":1}],
-  "explanation": "学校 đọc là がっこう; cần có っ nhỏ và trường âm こう."
+  "prompt": "ひらがなで書いてください。\n{{reading}}",
+  "promptTranslationEn": "to walk; to go on foot. Write one Japanese verb in hiragana (dictionary form).",
+  "blanks": [{"id":"reading","acceptedAnswers":["あるく"],"points":1}],
+  "explanation": "歩く＝あるく: đi bộ. Cần nhớ lại toàn bộ từ từ gợi ý tiếng Anh; phân biệt với 走る＝はしる: chạy."
 }
 Đề mẫu đầy đủ có cả hai dạng nằm trong vocab-template.json.
 
@@ -85,4 +87,4 @@ QUY TẮC BẮT BUỘC
 9. Nội dung hiển thị (description, instructions, passage, prompt, option.text, explanation, modelAnswer) nhận chuỗi hoặc mảng token, ví dụ [{"text":"学校","reading":"がっこう"},{"text":"へ行きます。"}]. title và id vẫn là chuỗi thường. Không nhập HTML/Markdown; xuống dòng bằng \n.
 10. Với đề tiếng Nhật, dùng token reading cho từ có kanji cần hỗ trợ. Trang có thể tắt furigana; không thêm cách đọc vào text nếu chỉ muốn nó hiện khi bật furigana. Không đặt reading lên token chứa {{id}}, không chia placeholder qua nhiều token.
 11. Chuỗi và token.text không được trống/chỉ có khoảng trắng. Có thể ghép khoảng trắng hoặc xuống dòng vào token chứa nội dung. Mỗi chuỗi tối đa 200000 ký tự, mỗi nội dung token tối đa 10000 token.
-12. Kiểm tra lại tất cả đáp án, độ tự nhiên, kiến thức đúng phạm vi đã học và tính duy nhất của đáp án trắc nghiệm trước khi trả JSON. Đoạn đọc phải đủ thông tin để trả lời các câu hỏi phụ thuộc nó. Với đề từ vựng: kiểm tra mọi câu có bản dịch tiếng Anh đầy đủ, có cả single_choice và fill_blank tự điền kana, và không có furigana/kana/romaji làm lộ cách đọc đang kiểm tra.
+12. Kiểm tra lại tất cả đáp án, độ tự nhiên, kiến thức đúng phạm vi đã học và tính duy nhất của đáp án trắc nghiệm trước khi trả JSON. Đoạn đọc phải đủ thông tin để trả lời các câu hỏi phụ thuộc nó. Với đề từ vựng: kiểm tra mọi câu có bản dịch tiếng Anh đầy đủ, có cả single_choice và fill_blank tự điền kana. Mỗi câu tự điền kana phải có gợi ý nghĩa tiếng Anh, không in từ đích trong ngoặc/câu dẫn/bản dịch/đoạn đọc liên quan và không có kanji/furigana/kana/romaji làm lộ đáp án.

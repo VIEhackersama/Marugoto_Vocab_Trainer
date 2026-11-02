@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "vocab-kana-english-sample-001",
-  "title": "Đề mẫu từ vựng · Cách đọc kana và bản dịch tiếng Anh",
-  "description": "Hai câu minh họa: một câu trắc nghiệm và một câu tự điền hiragana. Mỗi câu có bản dịch tiếng Anh đầy đủ.",
+  "title": "Đề mẫu từ vựng · Nhớ từ, kana và gợi ý tiếng Anh",
+  "description": "Hai câu minh họa: một câu trắc nghiệm cách đọc và một câu nhớ từ từ nghĩa tiếng Anh rồi tự điền hiragana, không in sẵn kanji đích.",
   "sections": [
     {
       "id": "vocab",
@@ -38,18 +38,18 @@
         {
           "id": "q2",
           "type": "fill_blank",
-          "prompt": "学校へ行きます。「学校」の読み方をひらがなで書いてください。\n{{reading}}",
-          "promptTranslationEn": "I go to school. Write the reading of “学校” in hiragana.",
+          "prompt": "ひらがなで書いてください。\n{{reading}}",
+          "promptTranslationEn": "to walk; to go on foot. Write one Japanese verb in hiragana (dictionary form).",
           "blanks": [
             {
               "id": "reading",
               "acceptedAnswers": [
-                "がっこう"
+                "あるく"
               ],
               "points": 1
             }
           ],
-          "explanation": "学校 đọc là がっこう. Cần có っ nhỏ và trường âm こう; không chấp nhận romaji hoặc cách đọc sai."
+          "explanation": "歩く＝あるく: đi bộ. Cần nhớ lại toàn bộ từ từ gợi ý tiếng Anh; phân biệt với 走る＝はしる: chạy. Không thêm trợ từ hay câu văn."
         }
       ]
     }

@@ -108,7 +108,9 @@
 .exam-section-heading { font-weight: 600; margin: 6px 0 18px; }
 .exam-passage { border-left: 3px solid #b5c6b8; padding: 22px 26px; background: #f9faf6; margin-bottom: 20px; }
 .exam-passage h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 10px; }
-.exam-paper { font-family: var(--exam-font); font-size: var(--exam-size); line-height: var(--exam-leading); white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 400; letter-spacing: normal; }
+.exam-paper { font-family: var(--font-vi); font-size: var(--exam-size); line-height: var(--exam-leading); white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 400; letter-spacing: normal; }
+.exam-workspace .exam-text-default { font-family: var(--font-vi); }
+.exam-text-ja, .exam-blank { font-family: var(--exam-font); }
 .exam-paper ruby { ruby-position: over; }
 .exam-paper rt { font-size: .5em; }
 .exam-question-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 24px; }
@@ -124,7 +126,7 @@
 .exam-options label.incorrect { border-color: #c89887; background: #fae7e0; }
 .exam-options input { margin: 0; accent-color: var(--brand); }
 .exam-option-letter { color: var(--muted); font-size: .75em; }
-.exam-workspace .exam-paper textarea { font: inherit; color: inherit; width: 100%; min-height: 230px; resize: vertical; padding: 14px; margin-bottom: 18px; line-height: var(--exam-leading); }
+.exam-workspace .exam-paper textarea { font: inherit; font-family: var(--exam-font); color: inherit; width: 100%; min-height: 230px; resize: vertical; padding: 14px; margin-bottom: 18px; line-height: var(--exam-leading); }
 .exam-blank { display: inline-grid; vertical-align: baseline; min-width: 3em; max-width: calc(100% - 14px); margin: 4px 7px; }
 .exam-blank-mirror, .exam-workspace .exam-paper .exam-blank textarea { grid-area: 1 / 1; box-sizing: border-box; font: inherit; line-height: inherit; white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 7px; border: 0; border-bottom: 2px solid #799485; border-radius: 0; }
 .exam-blank-mirror { visibility: hidden; min-width: 0; }

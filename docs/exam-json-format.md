@@ -32,9 +32,10 @@ Nhập cùng ID và cùng nội dung (không phân biệt thứ tự thuộc tí
 - Mỗi câu có `promptTranslationEn`: bản dịch tiếng Anh đầy đủ của câu/ngữ cảnh và yêu cầu trả lời trong `prompt`. Không chỉ dịch riêng từ đích; không đặt ở `explanation` vì người học cần hiểu câu trước khi trả lời.
 - Bản dịch hiện ngay dưới câu Nhật, trước lựa chọn nếu có; dùng font giao diện và cỡ khoảng một nửa chữ Nhật, giới hạn 11–16px. Không ghép bản dịch vào `prompt`, không dùng HTML/Markdown để điều khiển cỡ chữ.
 - Dùng từ nền và ngữ pháp đã học; ưu tiên cấu trúc đơn giản khi phạm vi chưa được xác nhận. Không biến đề từ vựng thành bài đoán ngữ pháp hoặc từ mới trong câu dẫn. Nếu cần passage, đưa bản dịch đầy đủ của đoạn ngữ cảnh liên quan vào `promptTranslationEn` của câu; chưa có trường bản dịch passage riêng.
-- Đề phải có cả `single_choice` và `fill_blank` tự nhập cách đọc kana. Tỷ lệ theo yêu cầu người học; không làm toàn trắc nghiệm.
-- Câu tự điền cách đọc hiển thị rõ từ đích, yêu cầu hiragana cho từ kanji (hoặc ghi rõ katakana khi phù hợp), rồi đặt `{{reading}}` khớp với blank `reading`. Không biến dạng này thành chọn đáp án và không yêu cầu chép lại từ vốn đã in bằng kana.
-- Không gắn token `reading` lên từ đích hoặc để cách đọc kana/romaji lộ trong bản dịch/ngữ cảnh. Chỉ liệt kê cách đọc kana hợp lệ trong `acceptedAnswers`; bộ chấm vẫn so khớp chính xác sau NFC và bỏ khoảng trắng đầu/cuối.
+- Đề phải có cả `single_choice` và `fill_blank` tự nhớ từ rồi nhập kana. Tỷ lệ theo yêu cầu người học; không làm toàn trắc nghiệm.
+- Câu tự điền kana luôn có gợi ý nghĩa tiếng Anh trong `promptTranslationEn`; người học phải tự nhớ từ tiếng Nhật. Bỏ từ đích trong ngoặc/dấu trích dẫn như `「歩く」`, không chuyển kanji/kana/romaji hoặc một phần từ sang câu dẫn, bản dịch hay đoạn đọc liên quan. Chỉ giữ yêu cầu thao tác tối thiểu và placeholder; nếu có câu ngữ cảnh, thay toàn bộ từ đích bằng ô trống.
+- Ghi rõ hiragana hoặc katakana và dạng cần nhập. Gợi ý tiếng Anh cần đủ cụ thể để phân biệt nghĩa; nếu nhiều từ đã học đều đúng, làm rõ ngữ cảnh hoặc chấp nhận đủ biến thể hợp lệ. Không dùng kanji đích làm gợi ý. Từ vốn viết bằng kana cũng có thể kiểm tra khi đáp án không được in sẵn.
+- Không gắn token `reading` hay để kana/romaji đáp án lộ trong nội dung trước chấm. Chỉ liệt kê đáp án kana hợp lệ trong `acceptedAnswers`; bộ chấm vẫn so khớp chính xác sau NFC và bỏ khoảng trắng đầu/cuối.
 - Bản dịch được phép hỗ trợ nghĩa. Nếu điều đó làm lộ đáp án của câu chọn nghĩa, đổi dạng sang chọn cách đọc/chọn từ tiếng Nhật hoặc tự điền kana; vẫn dịch đầy đủ. Không coi câu đã được gợi nghĩa là phép đo độc lập về tự nhớ nghĩa.
 - Không tự áp dụng bản dịch bắt buộc cho đề tập trung ngữ pháp. JSON cũ không có trường này vẫn nhập và làm được; không cần migration hoặc sửa đề/lượt làm đã lưu.
 
@@ -44,10 +45,10 @@ Ví dụ hoàn chỉnh để tải: `public/exams/vocab-template.json`, gồm m�
 {
   "id": "kana-q1",
   "type": "fill_blank",
-  "prompt": "学校へ行きます。「学校」の読み方をひらがなで書いてください。\n{{reading}}",
-  "promptTranslationEn": "I go to school. Write the reading of “学校” in hiragana.",
-  "blanks": [{"id": "reading", "acceptedAnswers": ["がっこう"], "points": 1}],
-  "explanation": "学校 đọc là がっこう; cần có っ nhỏ và trường âm こう."
+  "prompt": "ひらがなで書いてください。\n{{reading}}",
+  "promptTranslationEn": "to walk; to go on foot. Write one Japanese verb in hiragana (dictionary form).",
+  "blanks": [{"id": "reading", "acceptedAnswers": ["あるく"], "points": 1}],
+  "explanation": "歩く＝あるく: đi bộ. Nhớ lại từ từ nghĩa tiếng Anh; phân biệt với 走る＝はしる: chạy."
 }
 ```
 
