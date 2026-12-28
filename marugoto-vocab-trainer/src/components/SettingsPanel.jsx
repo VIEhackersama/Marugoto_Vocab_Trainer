@@ -6,8 +6,11 @@ export function SettingsPanel({
   preferences,
   onChange,
   onBackup,
-  onImport,
   sessionActive,
+  theme = 'washi',
+  onChangeTheme,
+  nihonMotifs = true,
+  onToggleNihonMotifs,
 }) {
   return (
     <section className="settings-page" aria-labelledby="settings-heading">
@@ -19,7 +22,45 @@ export function SettingsPanel({
       </div>
       <div className="settings-layout">
         <div className="settings-section">
-          <h2>Cách học của bạn</h2>
+          <h2>Giao diện</h2>
+          <p className="section-description">
+            Thay đổi nền sáng/tối hoặc chi tiết trang trí Nhật bất cứ lúc nào,
+            kể cả khi đang trong phiên học.
+          </p>
+          <label className="settings-row">
+            <span>
+              <strong>Giao diện màu</strong>
+              <small>
+                Washi mô phỏng giấy Nhật ấm; Sumi Night dùng nền mực than dịu mắt
+                khi học tối.
+              </small>
+            </span>
+            <select
+              value={theme}
+              aria-label="Giao diện màu"
+              onChange={(event) => onChangeTheme?.(event.target.value)}
+            >
+              <option value="washi">Washi (Sáng · giấy Nhật ấm)</option>
+              <option value="sumi">Sumi Night (Tối · mực than dịu mắt)</option>
+            </select>
+          </label>
+          <label className="settings-row">
+            <span>
+              <strong>Chi tiết văn hóa Nhật</strong>
+              <small>
+                Bật/tắt họa tiết wagara, chữ dọc tategaki, ruy-băng shiori, dấu
+                triện 済/復, góc tonbo và nét vẽ sumi-e.
+              </small>
+            </span>
+            <input
+              className="toggle-switch"
+              type="checkbox"
+              checked={nihonMotifs}
+              onChange={(event) => onToggleNihonMotifs?.(event.target.checked)}
+            />
+          </label>
+
+          <h2 style={{ marginTop: 28 }}>Cách học của bạn</h2>
           <p className="section-description">
             Chế độ hiển thị, Romaji và hình thức trả lời được ghi nhớ trên trình
             duyệt này.
@@ -131,10 +172,6 @@ export function SettingsPanel({
           <p>Từ vựng, bộ PDF và tiến độ ôn tập được lưu trên máy này.</p>
           <button type="button" className="button-primary" onClick={onBackup}>
             Sao lưu & khôi phục
-          </button>
-          <button type="button" className="text-button" onClick={onImport}>
-            Quản lý bộ từ
-            <Icon name="arrow" size={15} />
           </button>
           <div className="settings-data-note">
             File JSON lưu từ vựng và lịch sử ôn. Nếu chuyển máy, hãy sao chép

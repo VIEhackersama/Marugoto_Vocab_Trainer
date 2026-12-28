@@ -76,6 +76,13 @@ class BunproVocabService {
         FROM bunpro_entries e LEFT JOIN bunpro_vocab_content d ON d.entry_id=e.id
         LEFT JOIN bunpro_vocab_cards c ON c.entry_id=e.id
         """;
+    private static final String SCHEDULED = """
+        WHERE e.kind='VOCAB' AND e.level=? AND (c.stage IS NULL OR c.stage<>12) AND c.due_at IS NOT NULL
+        """;
+    private static final String DUE_ORDER = " ORDER BY c.due_at,e.id";
+
+    record ScheduledWord(String id, Instant dueAt) {}
+
     private VocabCatalogEntry map(java.sql.ResultSet rs) throws java.sql.SQLException {
         String tier=rs.getString("tier"), parts=rs.getString("parts");
         Long due=rs.getObject("due_at")==null?null:rs.getLong("due_at");
@@ -129,16 +136,36 @@ class BunproVocabService {
     VocabIntervals intervals() { return progress.intervals(); }
     @Transactional public VocabIntervals setIntervals(VocabIntervals input) { return progress.setIntervals(input); }
     static void validateIntervals(VocabIntervals input) { BunproProgress.validateIntervals(input); }
+    private static boolean ready(String status, String meaningVi) {
+        return "VERIFIED".equals(status) && meaningVi != null && !meaningVi.isBlank();
+    }
+    static boolean ready(CatalogContent content) { return ready(content.status(), content.meaningVi()); }
     private void requireReady(String id) {
         var e=detail(id);
-        if(!"VERIFIED".equals(e.content().status()) || e.content().meaningVi()==null || e.content().meaningVi().isBlank())
+        if(!ready(e.content()))
             throw new ResponseStatusException(BAD_REQUEST,e.content().title()+": cần kiểm tra nghĩa Việt trước khi học.");
     }
     @Transactional public void assign(VocabTierRequest request) { progress.assign(request); }
     @Transactional public void learn(String id) { progress.learn(id); }
     List<VocabCatalogEntry> queue(String level) {
-        return jdbc.query(SELECT+" WHERE e.kind='VOCAB' AND e.level=? AND (c.stage IS NULL OR c.stage<>12) AND c.due_at<=? ORDER BY c.due_at,e.id",(rs,i)->map(rs),level,clock.millis())
-                .stream().filter(e->"VERIFIED".equals(e.content().status()) && e.content().meaningVi()!=null && !e.content().meaningVi().isBlank()).toList();
+        return jdbc.query(SELECT + SCHEDULED + " AND c.due_at<=?" + DUE_ORDER,(rs,i)->map(rs),level,clock.millis())
+                .stream().filter(e -> ready(e.content())).toList();
     }
     @Transactional public VocabReviewResult review(String id,VocabReviewRequest request) { return progress.review(id,request); }
+
+    List<ScheduledWord> scheduledWords(String level) {
+        return jdbc.query("""
+                SELECT e.id,c.due_at,json_extract(e.content_json,'$.status') AS status,
+                       json_extract(e.content_json,'$.meaningVi') AS meaning
+                FROM bunpro_vocab_cards c JOIN bunpro_entries e ON e.id=c.entry_id
+                """ + SCHEDULED + DUE_ORDER, rs -> {
+            List<ScheduledWord> words = new ArrayList<>();
+            while (rs.next()) {
+                if (ready(rs.getString("status"), rs.getString("meaning"))) {
+                    words.add(new ScheduledWord(rs.getString("id"), Instant.ofEpochMilli(rs.getLong("due_at"))));
+                }
+            }
+            return words;
+        }, level);
+    }
 }

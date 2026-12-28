@@ -315,7 +315,7 @@ class BunproService {
         restoreRows("grammar_review_logs",List.of("id","card_id","rating","reviewed_at","due_at_after","response_text"),backup.grammarReviews());
         restoreRows("bunpro_vocab_content",List.of("entry_id","data_json","edited","capture_version"),backup.vocabContent());
         restoreRows("bunpro_vocab_cards",List.of("entry_id","tier","fsrs_card_json","due_at","review_count","wrong_count","last_reviewed_at","revision","created_at","stage"),backup.vocabCards());
-        restoreRows("bunpro_vocab_review_logs",List.of("id","entry_id","rating","direction","reviewed_at","due_at_after","tier_before","tier_after","stage_before","stage_after"),backup.vocabReviews());
+        restoreRows("bunpro_vocab_review_logs",List.of("id","entry_id","rating","direction","reviewed_at","due_at_after","tier_before","tier_after","stage_before","stage_after","cloze_receipt"),backup.vocabReviews());
         restoreRows("bunpro_vocab_settings",List.of("id","days_json"),backup.vocabSettings());
         restoreRows("bunpro_grammar_cards",List.of("entry_id","tier","fsrs_card_json","due_at","review_count","wrong_count","last_reviewed_at","revision","created_at","stage"),backup.grammarProgress());
         restoreRows("bunpro_grammar_review_logs",List.of("id","entry_id","rating","direction","reviewed_at","due_at_after","tier_before","tier_after","stage_before","stage_after"),backup.grammarProgressReviews());

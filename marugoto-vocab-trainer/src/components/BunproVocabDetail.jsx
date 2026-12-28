@@ -2,6 +2,36 @@ import { SRS_STAGES, stageLabel, progressLabel } from '../bunproProgress.js';
 import React, { useState } from 'react';
 import { POS_LABELS, sourceLabel } from '../bunproVocab.js';
 
+const KANJI_DIGITS = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+export function toKanjiLesson(lesson) {
+  const n = Number(lesson);
+  if (!Number.isInteger(n) || n <= 0) return '';
+  if (n < 10) return KANJI_DIGITS[n];
+  if (n === 10) return '十';
+  if (n < 20) return `十${KANJI_DIGITS[n - 10]}`;
+  if (n < 100) return `${KANJI_DIGITS[Math.floor(n / 10)]}十${n % 10 ? KANJI_DIGITS[n % 10] : ''}`;
+  return String(n);
+}
+
+const POS_DICT_SHORT = {
+  NOUN: '名',
+  VERB: '動',
+  ICHIDAN: '一段',
+  GODAN: '五段',
+  SURU: 'スル',
+  KURU: 'カ変',
+  I_ADJECTIVE: 'イ形',
+  NA_ADJECTIVE: 'ナ形',
+  ADVERB: '副',
+  PARTICLE: '助',
+  EXPRESSION: '表現',
+  COUNTER: '助数',
+  SUFFIX: '接尾',
+  PREFIX: '接頭',
+  CONJUNCTION: '接続',
+  PRONOUN: '代',
+};
+
 export function VocabTags({ tags = [] }) {
   return <span className="vocab-tags">{tags.map(tag => <span key={tag}>{POS_LABELS[tag] || tag}</span>)}</span>;
 }
@@ -14,15 +44,17 @@ export function VocabExamples({ data, editing = false, onTranslation }) {
   const [limit, setLimit] = useState(10);
   const examples = data?.examples || [];
   return <section className="vocab-examples" aria-label="Ví dụ của từ">
-    <div className="vocab-section-title"><h3>Ví dụ <span>{examples.length}</span></h3><label className="vocab-check"><input type="checkbox" checked={furigana} onChange={e => setFurigana(e.target.checked)} />Furigana</label></div>
+    <div className="vocab-section-title"><h3>Ví dụ <span>{String(examples.length).padStart(2, '0')}</span></h3><label className="vocab-check"><input className="jp-check" type="checkbox" checked={furigana} onChange={e => setFurigana(e.target.checked)} />Furigana</label></div>
     {!examples.length && <p className="catalog-coverage">Chưa có ví dụ. Nhập JSON nguồn để bổ sung.</p>}
     {examples.slice(0, limit).map((ex, i) => <article className="vocab-example" key={ex.id}>
-      <small className="vocab-example-index">{String(i + 1).padStart(2, '0')} {ex.level && `· ${ex.level}`}</small>
-      <p><RubySentence example={ex} furigana={furigana} /></p>
-      {ex.reading && <p lang="ja" className="catalog-reading">{ex.reading}</p>}
-      <p lang="en">{ex.translationEn}</p>
-      {editing ? <label>Bản dịch Việt<textarea value={ex.translationVi || ''} onChange={e => onTranslation(ex.id, e.target.value)} /></label> : ex.translationVi && <p>{ex.translationVi}</p>}
-      {ex.notes && <small>{ex.notes}</small>}
+      <span className="vocab-example-index">{String(i + 1).padStart(2, '0')}</span>
+      <div className="vocab-example-body">
+        <p><RubySentence example={ex} furigana={furigana} /></p>
+        {ex.reading && <p lang="ja" className="catalog-reading">{ex.reading}</p>}
+        <p lang="en" className="vocab-meaning-en">{ex.translationEn}</p>
+        {editing ? <label>Bản dịch Việt<textarea value={ex.translationVi || ''} onChange={e => onTranslation(ex.id, e.target.value)} /></label> : ex.translationVi && <p>{ex.translationVi}</p>}
+        {ex.notes && <small>{ex.notes}</small>}
+      </div>
     </article>)}
     {limit < examples.length && <button type="button" className="button-secondary" onClick={() => setLimit(examples.length)}>Xem đủ {examples.length} ví dụ</button>}
   </section>;
@@ -66,17 +98,32 @@ export function BunproVocabDetail({ entry, busy, onClose, onAssign, onLearn, onS
   const [tier, setTier] = useState(String(entry.stage ?? 1));
   const c = entry.content, data = c.vocab;
   const group = (entry.partsOfSpeech || []).find(t => ['ICHIDAN', 'GODAN', 'SURU', 'KURU', 'I_ADJECTIVE', 'NA_ADJECTIVE'].includes(t));
+  const kanjiLesson = toKanjiLesson(entry.lesson);
+  const shortPos = (entry.partsOfSpeech || []).map(t => POS_DICT_SHORT[t] || null).filter(Boolean);
   return <aside className="catalog-detail vocab-detail" aria-label="Chi tiết từ đã chọn">
-    <div className="catalog-detail-top"><span>Lesson {entry.lesson} · {progressLabel(entry)}</span><button disabled={busy} className="text-button" onClick={onClose}>Đóng</button></div>
-    <h2 lang="ja">{c.title}</h2><p lang="ja" className="catalog-reading">{c.reading}</p>
-    <VocabTags tags={entry.partsOfSpeech} />
-    <h3>Nghĩa tiếng Việt</h3><p>{c.meaningVi || 'Chưa có bản dịch.'}</p><h3>Nghĩa tiếng Anh</h3><p lang="en">{c.meaningEn}</p>
+    <div className="jp-shiori jp-motif" aria-hidden="true" />
+    <div className="jp-tategaki jp-motif detail-tategaki" aria-hidden="true">
+      {kanjiLesson ? `語彙帳・第${kanjiLesson}課` : '語彙帳'}
+    </div>
+    <div className="catalog-detail-top"><span>Lesson {String(entry.lesson).padStart(2, '0')} · {progressLabel(entry)}</span><button disabled={busy} className="text-button" onClick={onClose}>Đóng</button></div>
+    <div className="detail-headword">
+      <h2 lang="ja">{c.title}</h2>
+      <p lang="ja" className="catalog-reading">{c.reading}</p>
+    </div>
+    {(shortPos.length > 0 || (entry.partsOfSpeech || []).length > 0) && (
+      <div className="vocab-dict-pos">
+        {shortPos.length > 0 && <span lang="ja">［{shortPos.join('・')}］</span>}
+        <VocabTags tags={entry.partsOfSpeech} />
+      </div>
+    )}
+    <div className="detail-hanko-rule" aria-hidden="true" />
+    <h3>Nghĩa tiếng Việt</h3><p className="vocab-meaning-vi">{c.meaningVi || 'Chưa có bản dịch.'}</p>
+    <h3>Nghĩa tiếng Anh</h3><p lang="en" className="vocab-meaning-en">{c.meaningEn}</p>
     <p className="catalog-coverage">{sourceLabel(entry.completeness)} · {entry.exampleCount} ví dụ</p>
     {entry.dueAt && <p className="catalog-coverage">Ôn tiếp: {new Date(entry.dueAt).toLocaleString('vi-VN')} · {entry.reviewCount} lượt ôn</p>}
     {!editing && <>
       <div className="vocab-tier-control"><label>Mức học<select value={tier} onChange={e => setTier(e.target.value)}>{SRS_STAGES.map(t => <option key={t} value={t}>{stageLabel(t)}</option>)}</select></label><button className="button-secondary" disabled={busy} onClick={() => onAssign([entry.id], tier)}>Gán mức</button></div>
-      <div className="inline-actions catalog-detail-actions"><button className="button-primary" disabled={busy || c.status !== 'VERIFIED' || Boolean(entry.tier)} onClick={() => onLearn(entry.id)}>{entry.tier ? 'Đã kích hoạt lịch Bunpro' : 'Chọn học từ này'}</button><button disabled={busy} className="button-secondary" onClick={() => setEditing(true)}>Chỉnh sửa</button></div>
-      {group && onConjugation && <button className="text-button" onClick={() => onConjugation(({ ICHIDAN: 'ichidan', GODAN: 'godan', SURU: 'irregular', KURU: 'irregular', I_ADJECTIVE: 'i-adj', NA_ADJECTIVE: 'na-adj' })[group])}>Tra bảng chia từ</button>}
+      <div className="inline-actions catalog-detail-actions"><button className="button-primary" disabled={busy || c.status !== 'VERIFIED' || Boolean(entry.tier)} onClick={() => onLearn(entry.id)}>{entry.tier ? 'Đã kích hoạt lịch Bunpro' : 'Chọn học từ này'}</button><button disabled={busy} className="button-secondary" onClick={() => setEditing(true)}>Chỉnh sửa</button>{group && onConjugation && <button className="text-button" onClick={() => onConjugation(({ ICHIDAN: 'ichidan', GODAN: 'godan', SURU: 'irregular', KURU: 'irregular', I_ADJECTIVE: 'i-adj', NA_ADJECTIVE: 'na-adj' })[group])}>Tra bảng chia từ</button>}</div>
       {!!data?.unknownLabels?.length && <p className="catalog-coverage">Nhãn cần phân loại: {data.unknownLabels.join(', ')}</p>}
       {!!data?.senses?.length && <section className="vocab-definitions"><h3>Định nghĩa</h3>{data.senses.map((sense, i) => <article key={sense.id}><VocabTags tags={sense.partsOfSpeech} /><p lang="en"><strong>{i + 1}.</strong> {sense.meaning}</p>{sense.notes && <small>{sense.notes}</small>}</article>)}</section>}
       {data?.notes && <details className="vocab-source-notes"><summary>Ghi chú / định nghĩa nguồn đầy đủ</summary><p>{data.notes}</p></details>}

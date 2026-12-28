@@ -1,0 +1,344 @@
+.cloze-review {
+  position: relative;
+  max-width: 48rem;
+  margin: 2rem auto 3rem;
+  padding: 0 0 1.5rem;
+}
+
+/* Theme-switched minimal 1px sumi-e corner vignettes */
+.cloze-sumie {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  width: 320px;
+  height: 220px;
+  pointer-events: none;
+  z-index: 0;
+}
+.cloze-sumie-light {
+  opacity: 0.16;
+}
+.cloze-sumie-dark {
+  display: none;
+  opacity: 0.22;
+}
+:root[data-theme='sumi'] .cloze-sumie-light {
+  display: none;
+}
+:root[data-theme='sumi'] .cloze-sumie-dark {
+  display: block;
+}
+
+/* Stationery Focus Sheet */
+.cloze-panel {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  padding: clamp(1.5rem, 4vw, 2.75rem) clamp(1.4rem, 4.5vw, 3.6rem) clamp(1.75rem, 4vw, 2.75rem) clamp(1.4rem, 4vw, 3rem);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.cloze-panel:hover .jp-shiori {
+  height: 42px;
+}
+
+.cloze-tategaki {
+  position: absolute;
+  right: 18px;
+  top: 62px;
+  font-size: 11.5px;
+  color: var(--faint);
+  opacity: 0.72;
+}
+
+/* Razor-thin 2px progress bar flush along top edge */
+.cloze-panel progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  height: 2px;
+  margin: 0;
+  border: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--line);
+}
+.cloze-panel progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.cloze-panel progress::-webkit-progress-value {
+  background: var(--brand);
+  transition: width 0.25s ease;
+}
+.cloze-panel progress::-moz-progress-bar {
+  background: var(--brand);
+}
+
+.cloze-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding-bottom: 1.25rem;
+  margin-bottom: 1.75rem;
+  border-bottom: 1px solid var(--line);
+}
+.cloze-furi-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-vi);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.cloze-adapted-note {
+  display: inline-block;
+  font-size: 11px;
+  color: var(--faint);
+  margin-bottom: 0.5rem;
+}
+
+.cloze-sentence {
+  font-family: var(--font-jp);
+  font-size: clamp(1.5rem, 3vw, 2.05rem);
+  line-height: 2.15;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  margin: 0.25rem 0 0.55rem;
+}
+.cloze-sentence rt {
+  font-size: 0.45em;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* Keep ＿＿＿ text intact with 0 <rt>; draw authentic Japanese brackets via CSS */
+.cloze-gap {
+  display: inline-block;
+  color: var(--brand);
+  background: transparent;
+  border-bottom: 1.5px solid var(--brand);
+  padding: 0 0.15em 0.04em;
+  margin: 0 0.08em;
+  letter-spacing: 0.08em;
+}
+.cloze-gap::before {
+  content: '「';
+  color: var(--faint);
+  margin-right: 0.05em;
+}
+.cloze-gap::after {
+  content: '」';
+  color: var(--faint);
+  margin-left: 0.05em;
+}
+
+.cloze-sentence mark {
+  display: inline-block;
+  color: var(--brand);
+  background: var(--tint);
+  border-bottom: 1.5px solid var(--brand);
+  border-radius: var(--radius-sm);
+  padding: 0 0.18em;
+  font-weight: 600;
+}
+.cloze-sentence mark::before {
+  content: '「';
+  color: var(--faint);
+  font-weight: 400;
+}
+.cloze-sentence mark::after {
+  content: '」';
+  color: var(--faint);
+  font-weight: 400;
+}
+.cloze-panel.is-missed .cloze-sentence mark {
+  color: var(--hanko);
+  background: var(--hanko-tint);
+  border-bottom-color: var(--hanko);
+}
+
+.cloze-translation {
+  font-size: 0.94rem;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0.35rem 0 2.15rem;
+}
+
+/* Notebook writing line input */
+.cloze-panel form {
+  border-top: 1px solid var(--line);
+  padding-top: 1.35rem;
+}
+.cloze-panel form > label {
+  display: block;
+  font-size: 12px;
+  color: var(--faint);
+  margin-bottom: 0.35rem;
+}
+.cloze-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.9rem;
+  margin: 0.25rem 0 0;
+}
+.cloze-input-row input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-jp);
+  font-size: 1.25rem;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-bottom: 1.5px solid var(--line-strong);
+  border-radius: 0;
+  padding: 0.65rem 0.15rem;
+  transition: border-color 0.16s ease;
+}
+.cloze-input-row input:focus {
+  outline: none;
+  border-bottom-color: var(--brand);
+}
+.cloze-input-row input::placeholder {
+  color: var(--faint);
+}
+
+.cloze-hint {
+  margin: 1rem 0 0;
+  padding-left: 0.85rem;
+  border-left: 1.5px solid var(--line-strong);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+:root:not([data-motifs='off']) .cloze-hint::before {
+  content: '※ ';
+  color: var(--hanko);
+}
+
+.cloze-tools {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  margin-top: 1.25rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+/* Feedback state with completion stamp */
+.cloze-feedback {
+  position: relative;
+  border-top: 1px solid var(--line);
+  padding-top: 1.4rem;
+}
+.cloze-feedback-main {
+  padding-right: 4.5rem;
+}
+.cloze-feedback-title {
+  display: block;
+  font-size: 1rem;
+  color: var(--brand);
+  margin-bottom: 0.3rem;
+}
+.cloze-panel.is-missed .cloze-feedback-title {
+  color: var(--hanko);
+}
+.cloze-feedback-meaning {
+  font-size: 0.95rem;
+  color: var(--ink);
+  margin: 0.2rem 0 0.35rem;
+}
+.cloze-stamp-wrap {
+  position: absolute;
+  right: 0;
+  top: 1.15rem;
+  pointer-events: none;
+}
+.cloze-feedback .inline-actions {
+  margin-top: 1.25rem;
+}
+.cloze-feedback .vocab-examples {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+/* Session setup & summary screen */
+.cloze-session h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cloze-session > p {
+  color: var(--muted);
+}
+.cloze-summary {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.cloze-summary li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: baseline;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.cloze-summary small {
+  margin-left: auto;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.cloze-round-size {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+.cloze-round-size input {
+  width: 5.5rem;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  padding: 0.5rem 0.6rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 850px) {
+  .cloze-sumie {
+    display: none !important;
+  }
+  .cloze-tategaki {
+    display: none;
+  }
+  .cloze-panel {
+    padding: 1.5rem 1.25rem;
+  }
+}
+
+@media (max-width: 520px) {
+  .cloze-input-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .cloze-feedback-main {
+    padding-right: 0;
+  }
+  .cloze-stamp-wrap {
+    display: none;
+  }
+}

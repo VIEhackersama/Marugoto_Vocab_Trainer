@@ -5,7 +5,7 @@ export async function api(path, options = {}) {
   const response = await fetch(path, options);
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
-    throw new Error(result.error || `Lỗi máy chủ (${response.status}).`);
+    throw Object.assign(new Error(result.error || `Lỗi máy chủ (${response.status}).`), { status: response.status });
   }
   if (response.status === 204) return null;
   return response.json();

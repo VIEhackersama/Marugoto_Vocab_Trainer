@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useMemo } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   createQuizSession,
@@ -13,29 +13,20 @@ import {
   selectInitialCards,
 } from './quizSession.js';
 import {
-  KANA_ROWS,
   extractReading,
-  getKanaRow,
-  filterAndSortDictionary,
-  findDuplicates,
   isCardLeech,
 } from './dictionary.js';
 import {
-  hasKanji,
   parseKanjiReading,
   formatKanjiTerm,
-  autoMapKanjiForCards,
   getTestJapaneseDisplay,
   resolveCardKanjiDetails,
 } from './kanji.js';
-import { extractPdfPages, parseVocabulary, normalizeText as normalize } from './utils/pdfParser.js';
 import { api, getBackupExportUrl, importBackupFile } from './api/client.js';
 import { RatingToolbar } from './components/RatingToolbar.jsx';
 import { romajiToHiragana, checkTypedAnswer } from './utils/japaneseInput.js';
 import { VocabularyEditor } from './components/VocabularyEditor.jsx';
-import { DictionaryWorkspace } from './components/DictionaryWorkspace.jsx';
 import { AppHeader } from './components/AppHeader.jsx';
-import { DeckLibrary } from './components/DeckLibrary.jsx';
 import { SettingsPanel } from './components/SettingsPanel.jsx';
 import { AgainDelayControl } from './components/AgainDelayControl.jsx';
 import { DialogFrame } from './components/DialogFrame.jsx';
@@ -46,11 +37,8 @@ import { BunproWorkspace } from './components/BunproWorkspace.jsx';
 import { GrammarLearningWorkspace } from './components/GrammarLearningWorkspace.jsx';
 import { ExamWorkspace } from './components/ExamWorkspace.jsx';
 
-function dictionaryPreference(key, fallback, allowed) {
-  try {
-    const value = JSON.parse(localStorage.getItem(`marugoto_dictionary_${key}`));
-    return allowed ? (allowed.includes(value) ? value : fallback) : (typeof value === typeof fallback ? value : fallback);
-  } catch { return fallback; }
+function normalize(s) {
+  return (s || '').normalize('NFKC').replace(/[\u3000\t]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function shuffled(items) {
@@ -79,65 +67,6 @@ function makeOptions(entry, pool, direction) {
     if (distractors.length === 4) break;
   }
   return distractors.length === 4 ? shuffled([entry, ...distractors]) : [];
-}
-
-function removeDiacritics(str) {
-  return (str || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[đĐ]/g, (m) => (m === 'đ' ? 'd' : 'D'))
-    .toLowerCase();
-}
-
-function highlightMatch(text, query) {
-  if (!query || !query.trim() || !text) return text;
-  const q = query.trim();
-  const lowerText = text.toLowerCase();
-  const lowerQ = q.toLowerCase();
-  const index = lowerText.indexOf(lowerQ);
-
-  if (index !== -1) {
-    return (
-      <>
-        {text.slice(0, index)}
-        <mark className="highlight-text">{text.slice(index, index + q.length)}</mark>
-        {text.slice(index + q.length)}
-      </>
-    );
-  }
-
-  const normText = removeDiacritics(text);
-  const normQ = removeDiacritics(q);
-  const normIndex = normText.indexOf(normQ);
-  if (normIndex !== -1) {
-    return (
-      <>
-        {text.slice(0, normIndex)}
-        <mark className="highlight-text">{text.slice(normIndex, normIndex + normQ.length)}</mark>
-        {text.slice(normIndex + normQ.length)}
-      </>
-    );
-  }
-
-  return text;
-}
-
-function renderJpDisplay(jpText, searchQuery = '') {
-  if (!jpText) return null;
-  const parsed = parseKanjiReading(jpText);
-  if (parsed.hasKanji && parsed.reading) {
-    return (
-      <span className="ruby-term-wrapper" title={`${parsed.kanji} (${parsed.reading})`}>
-        <ruby className="dict-ruby">
-          {parsed.kanji}
-          <rp>（</rp>
-          <rt>{parsed.reading}</rt>
-          <rp>）</rp>
-        </ruby>
-      </span>
-    );
-  }
-  return highlightMatch(jpText, searchQuery);
 }
 
 function renderTestJp(cardOrText, kanjiMode = 'ruby') {
@@ -264,7 +193,6 @@ function speakJapanese(text) {
 
 function App() {
   const [decks, setDecks] = useState([]);
-  const [customDeck, setCustomDeck] = useState(null);
   const [selectedDeckId, setSelectedDeckId] = useState('all');
   const [entries, setEntries] = useState([]);
   const [dueCount, setDueCount] = useState(0);
@@ -289,16 +217,6 @@ function App() {
   const [notice, setNotice] = useState(null);
   const [confirmation, setConfirmation] = useState(null);
   const [showFlashcardDisplay, setShowFlashcardDisplay] = useState(false);
-  const [smallScreen, setSmallScreen] = useState(() => window.matchMedia('(max-width: 760px)').matches);
-  useEffect(() => {
-    const media = window.matchMedia('(max-width: 760px)');
-    const update = event => setSmallScreen(event.matches);
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
-  const [showCustomList, setShowCustomList] = useState(false);
-  const [customCards, setCustomCards] = useState([]);
-  const [importValidation, setImportValidation] = useState(null);
 
   // Backup & Restore state
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
@@ -309,34 +227,33 @@ function App() {
   const [quizLeechOnly, setQuizLeechOnly] = useState(false);
   const [flashcardLeechOnly, setFlashcardLeechOnly] = useState(false);
 
-  // Dictionary state
-  const [dictionaryCards, setDictionaryCards] = useState([]);
-  const [dictSearchQuery, setDictSearchQuery] = useState(() => dictionaryPreference('search', ''));
-  const [dictDeckFilter, setDictDeckFilter] = useState(() => dictionaryPreference('deck', 'all'));
-  const [dictStatusFilter, setDictStatusFilter] = useState(() => dictionaryPreference('status', 'all', ['all', 'due', 'reviewed', 'new', 'leech']));
-  const [dictRowSelect, setDictRowSelect] = useState(() => dictionaryPreference('row', 'all', ['all', ...KANA_ROWS.map(row => row.label)]));
-  const [dictSortOrder, setDictSortOrder] = useState(() => dictionaryPreference('sort', 'gojuon-asc', ['gojuon-asc', 'gojuon-desc', 'wrong-desc', 'review-desc', 'recent']));
-  const [dictViewMode, setDictViewMode] = useState(() => dictionaryPreference('view', 'table', ['table', 'cards']));
-  const [dictShowRomaji, setDictShowRomaji] = useState(() => dictionaryPreference('romaji', true));
-  const [dictionaryNow, setDictionaryNow] = useState(Date.now());
+  // UI theme ('washi' | 'sumi') & toggleable Japanese cultural motifs
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('marugoto_theme') === 'sumi' ? 'sumi' : 'washi';
+    } catch {
+      return 'washi';
+    }
+  });
+  const [nihonMotifs, setNihonMotifs] = useState(() => {
+    try {
+      return localStorage.getItem('marugoto_nihon_motifs') !== 'off';
+    } catch {
+      return true;
+    }
+  });
   useEffect(() => {
-    const interval = window.setInterval(() => setDictionaryNow(Date.now()), 60000);
-    return () => window.clearInterval(interval);
-  }, []);
+    if (theme === 'sumi') document.documentElement.dataset.theme = 'sumi';
+    else delete document.documentElement.dataset.theme;
+    const tc = document.querySelector('meta[name="theme-color"]');
+    if (tc) tc.setAttribute('content', theme === 'sumi' ? '#151816' : '#f6f4ee');
+    try { localStorage.setItem('marugoto_theme', theme); } catch {}
+  }, [theme]);
   useEffect(() => {
-    const preferences = { search: dictSearchQuery, deck: dictDeckFilter, status: dictStatusFilter, row: dictRowSelect, sort: dictSortOrder, view: dictViewMode, romaji: dictShowRomaji };
-    try { for (const [key, value] of Object.entries(preferences)) localStorage.setItem(`marugoto_dictionary_${key}`, JSON.stringify(value)); } catch {}
-  }, [dictSearchQuery, dictDeckFilter, dictStatusFilter, dictRowSelect, dictSortOrder, dictViewMode, dictShowRomaji]);
-  useEffect(() => {
-    if (!loading && dictDeckFilter !== 'all' && dictDeckFilter !== 'custom' && !decks.some(deck => deck.id === dictDeckFilter)) setDictDeckFilter('all');
-  }, [loading, decks, dictDeckFilter]);
-
-  // Batch auto-map modal state
-  const [batchKanjiModalOpen, setBatchKanjiModalOpen] = useState(false);
-  const [batchKanjiScope, setBatchKanjiScope] = useState('all'); // 'all' (entire DB) | 'filtered'
-  const [batchKanjiPreview, setBatchKanjiPreview] = useState([]);
-  const [batchKanjiSelected, setBatchKanjiSelected] = useState(new Set());
-  const [batchKanjiSaving, setBatchKanjiSaving] = useState(false);
+    if (!nihonMotifs) document.documentElement.dataset.motifs = 'off';
+    else delete document.documentElement.dataset.motifs;
+    try { localStorage.setItem('marugoto_nihon_motifs', nihonMotifs ? 'on' : 'off'); } catch {}
+  }, [nihonMotifs]);
 
   // Test kanji mode: 'ruby' | 'kanji-only' | 'kana-only'
   const [testKanjiMode, setTestKanjiMode] = useState(() => {
@@ -510,7 +427,7 @@ function App() {
 
   const current = entries[index] || null;
   const currentQuestion = quizSession?.queue[0] || null;
-  const quizPaused = !['quiz', 'review'].includes(tab) || isModalOpen || Boolean(importValidation) || batchKanjiModalOpen || isBackupModalOpen || Boolean(confirmation);
+  const quizPaused = !['quiz', 'review'].includes(tab) || isModalOpen || isBackupModalOpen || Boolean(confirmation);
   const questionPauseRef = useRef(null);
   const hasFiveChoices = new Set(entries.map((entry) => optionKey(entry, mode))).size >= 5;
   const quizScore = quizSession?.correctFirstTry || 0;
@@ -518,57 +435,16 @@ function App() {
   const quizInitialCount = quizSession?.initialCount || 0;
   const pendingRepeatSeconds = quizSession ? secondsUntilNextRepeat(quizSession, quizClock) : 0;
 
-  const trimmedDictSearch = dictSearchQuery.trim();
-  const sortedDictionaryCards = useMemo(() => filterAndSortDictionary(dictionaryCards, {
-    searchQuery: dictSearchQuery,
-    deckFilter: dictDeckFilter,
-    statusFilter: dictStatusFilter,
-    rowSelect: dictRowSelect,
-    sortOrder: dictSortOrder,
-    now: dictionaryNow,
-  }), [dictionaryCards, dictSearchQuery, dictDeckFilter, dictStatusFilter, dictRowSelect, dictSortOrder, dictionaryNow]);
-
-  const rowCounts = {};
-  for (const card of dictionaryCards) {
-    const sourceDecks = card.sources?.map(source => source.deckId) || [card.deckId];
-    if (dictDeckFilter !== 'all' && !sourceDecks.includes(dictDeckFilter)) continue;
-    const isDue = Boolean(card.dueAt) && new Date(card.dueAt).getTime() <= Date.now();
-    if (dictStatusFilter === 'due' && !isDue) continue;
-    if (dictStatusFilter === 'reviewed' && (card.reviewCount === 0 || isDue)) continue;
-    if (dictStatusFilter === 'new' && card.reviewCount > 0) continue;
-    if (dictStatusFilter === 'leech' && !isCardLeech(card)) continue;
-    if (trimmedDictSearch) {
-      const searchNorm = removeDiacritics(trimmedDictSearch);
-      const searchLower = trimmedDictSearch.toLowerCase();
-      const jp = (card.jp || '').toLowerCase();
-      const vi = (card.vi || '').toLowerCase();
-      const viNorm = removeDiacritics(vi);
-      const romaji = (card.romaji || '').toLowerCase();
-      if (!jp.includes(searchLower) && !vi.includes(searchLower) && !viNorm.includes(searchNorm) && !romaji.includes(searchLower)) {
-        continue;
-      }
-    }
-    const row = getKanaRow(card);
-    rowCounts[row] = (rowCounts[row] || 0) + 1;
-  }
-
   const isCurrentTimerActive = hasTimer && (!currentQuestion?.repeat || !disableRepeatTimeout);
 
   async function refreshDecks(scope = selectedDeckId) {
-    const [pdfDecks, custom] = await Promise.all([
-      api('/api/decks'),
-      api('/api/decks/custom').catch(() => null),
-    ]);
+    const pdfDecks = await api('/api/decks');
     setDecks(pdfDecks);
-    setCustomDeck(custom);
-    const customDue = custom?.dueCount || 0;
     const pdfDue = pdfDecks.reduce((sum, deck) => sum + deck.dueCount, 0);
     setDueCount(scope === 'all'
-      ? pdfDue + customDue
-      : scope === 'custom'
-        ? customDue
-        : pdfDecks.find((deck) => deck.id === scope)?.dueCount || 0);
-    return { pdfDecks, custom };
+      ? pdfDue
+      : pdfDecks.find((deck) => deck.id === scope)?.dueCount || 0);
+    return pdfDecks;
   }
 
   async function loadCards(deckId = selectedDeckId, studyDirection = mode, leechOnly = flashcardLeechOnly) {
@@ -591,31 +467,12 @@ function App() {
     return result;
   }
 
-  async function refreshDictionary() {
-    try {
-      const result = await api('/api/dictionary');
-      if (result?.cards) {
-        setDictionaryCards(result.cards);
-      }
-    } catch (error) {
-      setError(`Không tải được từ điển: ${error.message}`);
-    }
-  }
-
   useEffect(() => {
     async function initialize() {
       try {
-        const { custom } = await refreshDecks('all');
+        await refreshDecks('all');
         const study = await loadCards('all');
-        if (!study.cards.length) setTab('import');
-        await refreshDictionary();
-        if (custom && custom.cardCount > 0) {
-          const res = await api('/api/study/cards?deckId=custom&mode=all').catch(() => null);
-          if (res?.cards) {
-            setCustomCards(res.cards);
-            setShowCustomList(true);
-          }
-        }
+        if (!study.cards.length) setTab('bunpro');
       } catch (loadError) {
         setError(`Không kết nối được backend. Hãy khởi động Spring rồi tải lại trang. ${loadError.message}`);
       } finally {
@@ -698,95 +555,6 @@ function App() {
     }
   }
 
-  async function executeImport(parsedFiles, skipDuplicates, autoMapKanji = true) {
-    setBusy(true);
-    setError('');
-    setQuizSession(null);
-    setQuizDone(false);
-    try {
-      const savedDecks = [];
-      let totalSkipped = 0;
-      for (const item of parsedFiles) {
-        const useEntries = (item.autoMapKanji ?? autoMapKanji) ? item.entries : item.rawEntries;
-        const dupResult = (item.autoMapKanji ?? autoMapKanji) ? item.dupResult : findDuplicates(useEntries, dictionaryCards);
-        const cardsToSave = skipDuplicates ? dupResult.uniqueCards : useEntries;
-        if (!cardsToSave.length) {
-          totalSkipped += dupResult.duplicates.length;
-          continue;
-        }
-        const form = new FormData();
-        form.append('file', item.file);
-        form.append('cards', JSON.stringify(cardsToSave));
-        form.append('skipDuplicates', skipDuplicates ? 'true' : 'false');
-        savedDecks.push(await api('/api/decks', { method: 'POST', body: form }));
-        if (skipDuplicates) {
-          totalSkipped += dupResult.duplicates.length;
-        }
-      }
-
-      if (!savedDecks.length) {
-        setError('Tất cả các từ vựng trong file PDF đã tồn tại trong thư viện. Không có từ mới nào được thêm.');
-        setImportValidation(null);
-        return;
-      }
-
-      const nextDeck = savedDecks.length === 1 ? savedDecks[0].id : 'all';
-      setSelectedDeckId(nextDeck);
-      await loadCards(nextDeck);
-      await refreshDecks(nextDeck);
-      await refreshDictionary();
-      setImportValidation(null);
-      setTab('flashcards');
-    } catch (err) {
-      setError(`Không thể lưu bộ từ: ${err.message}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleFiles(event) {
-    if (quizSession && !quizDone) {
-      setNotice({ message: 'Kết thúc phiên học hiện tại trước khi nhập bộ từ mới.' });
-      event.target.value = '';
-      return;
-    }
-    const files = Array.from(event.target.files || []);
-    if (!files.length) return;
-    setBusy(true);
-    setError('');
-    try {
-      const parsedFiles = [];
-      for (const file of files) {
-        const rawEntries = parseVocabulary(await extractPdfPages(file));
-        if (!rawEntries.length) throw new Error(`Không trích xuất được từ vựng từ ${file.name}.`);
-        const autoMapped = autoMapKanjiForCards(rawEntries, { style: 'ruby' });
-        const entries = autoMapped.mappedCards;
-        const dupResult = findDuplicates(entries, dictionaryCards);
-        parsedFiles.push({
-          file,
-          rawEntries,
-          entries,
-          dupResult,
-          mappedCount: autoMapped.mappedCount,
-          previewList: autoMapped.previewList,
-          autoMapKanji: true,
-        });
-      }
-
-      setImportValidation({
-        parsedFiles,
-        skipDuplicates: true,
-        autoMapKanji: true,
-        showDetails: true,
-      });
-    } catch (importError) {
-      setError(`Không thể nhập PDF: ${importError.message}`);
-    } finally {
-      setBusy(false);
-      event.target.value = '';
-    }
-  }
-
   async function recordReview(entry, rating, source, responseMs = null) {
     const result = await api('/api/reviews', {
       method: 'POST',
@@ -802,7 +570,6 @@ function App() {
     setEntries((cards) => cards.map((card) => card.id === entry.id
       ? { ...card, dueAt: result.dueAt, reviewCount: result.reviewCount, wrongCount: result.wrongCount }
       : card));
-    await refreshDictionary();
     await refreshDecks();
     return result;
   }
@@ -933,7 +700,6 @@ function App() {
     else open();
   }
 
-  function openAddModal() { openEditor(); }
   function openEditModal(card) { openEditor(card); }
 
   async function saveVocabulary(input, original) {
@@ -944,9 +710,7 @@ function App() {
       });
       const mergeContent = card => card.id === updated.id ? { ...card, jp: updated.jp, romaji: updated.romaji, vi: updated.vi } : card;
       const merge = card => ({ ...mergeContent(card), ...(card.quizOptions ? { quizOptions: card.quizOptions.map(mergeContent) } : {}) });
-      setCustomCards(cards => original ? cards.map(merge) : [...cards, updated]);
       setEntries(cards => original ? cards.map(merge) : cards);
-      setDictionaryCards(cards => original ? cards.map(merge) : [...cards, updated]);
       // Keep the question/options already queued consistent without restarting the session.
       if (original) setQuizSession(session => session ? { ...session,
         queue: session.queue.map(question => ({ ...question, entry: merge(question.entry), options: question.options.map(merge) })),
@@ -955,106 +719,10 @@ function App() {
       // A successful write must not be reported as failed when a follow-up refresh fails.
       try {
         await refreshDecks();
-        await refreshDictionary();
         if (!original && !quizSession) await loadCards();
       } catch { setError('Từ đã được lưu. Chưa tải lại được danh sách; hãy tải lại trang khi kết nối sẵn sàng.'); }
       return updated;
     } finally { setCardSaving(false); }
-  }
-
-  async function toggleShowCustomCards() {
-    if (!showCustomList) {
-      try {
-        const result = await api('/api/study/cards?deckId=custom&mode=all');
-        setCustomCards(result.cards);
-      } catch (err) {
-        setError(`Không tải được danh sách từ custom: ${err.message}`);
-      }
-    }
-    setShowCustomList((v) => !v);
-  }
-
-  async function handleDeleteCard(card) {
-    if (quizSession && !quizDone) { setNotice({ message: 'Kết thúc phiên học trước khi xóa từ.' }); return; }
-    if (!await askConfirmation(`Xóa từ “${card.jp}” (${card.vi}) và lịch sử ôn của từ này?`, 'Xóa từ', 'Xóa từ vựng')) return;
-    try {
-      await api(`/api/decks/cards/${card.id}`, { method: 'DELETE' });
-      setCustomCards((prev) => prev.filter((c) => c.id !== card.id));
-      setEntries((prev) => prev.filter((c) => c.id !== card.id));
-      setDictionaryCards((prev) => prev.filter((c) => c.id !== card.id));
-      await refreshDecks();
-      await loadCards();
-    } catch (err) {
-      setError(`Không xóa được từ: ${err.message}`);
-    }
-  }
-
-  function openBatchKanjiModal(scopeChoice = 'all') {
-    const targetPool = scopeChoice === 'all' ? dictionaryCards : sortedDictionaryCards;
-    const unmapped = targetPool.filter((c) => !hasKanji(c.jp));
-    if (!unmapped.length) {
-      if (scopeChoice === 'filtered' && dictionaryCards.some((c) => !hasKanji(c.jp))) {
-        return openBatchKanjiModal('all');
-      }
-      setNotice({ message: 'Tất cả các từ trong phạm vi này đã có Chữ Hán!' });
-      return;
-    }
-    const result = autoMapKanjiForCards(unmapped, { style: 'ruby' });
-    if (!result.mappedCount) {
-      if (scopeChoice === 'filtered' && autoMapKanjiForCards(dictionaryCards.filter((c) => !hasKanji(c.jp)), { style: 'ruby' }).mappedCount > 0) {
-        return openBatchKanjiModal('all');
-      }
-      setNotice({ message: 'Không tìm thấy gợi ý Chữ Hán 1-1 từ giáo trình cho các từ chưa có Chữ Hán.' });
-      return;
-    }
-    setBatchKanjiScope(scopeChoice);
-    setBatchKanjiPreview(result.previewList);
-    setBatchKanjiSelected(new Set(result.previewList.map((p) => p.id)));
-    setBatchKanjiModalOpen(true);
-  }
-
-  function switchBatchScope(newScope) {
-    setBatchKanjiScope(newScope);
-    const targetPool = newScope === 'all' ? dictionaryCards : sortedDictionaryCards;
-    const unmapped = targetPool.filter((c) => !hasKanji(c.jp));
-    const result = autoMapKanjiForCards(unmapped, { style: 'ruby' });
-    setBatchKanjiPreview(result.previewList);
-    setBatchKanjiSelected(new Set(result.previewList.map((p) => p.id)));
-  }
-
-  async function handleApplyBatchKanji() {
-    if (!batchKanjiSelected.size) return;
-    setBatchKanjiSaving(true);
-    try {
-      const itemsToUpdate = batchKanjiPreview
-        .filter((p) => batchKanjiSelected.has(p.id))
-        .map((p) => ({
-          id: p.id,
-          jp: p.mappedJp,
-          romaji: p.romaji,
-          vi: p.vi,
-        }));
-
-      const updatedCards = await api('/api/decks/cards/batch', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(itemsToUpdate),
-      });
-
-      const updatedMap = new Map(updatedCards.map((c) => [c.id, c]));
-      setDictionaryCards((prev) => prev.map((c) => updatedMap.get(c.id) || c));
-      setEntries((prev) => prev.map((c) => {
-        const u = updatedMap.get(c.id);
-        return u ? { ...c, jp: u.jp, romaji: u.romaji, vi: u.vi } : c;
-      }));
-      setCustomCards((prev) => prev.map((c) => updatedMap.get(c.id) || c));
-      await refreshDecks();
-      setBatchKanjiModalOpen(false);
-    } catch (err) {
-      setNotice({ message: `Lỗi khi cập nhật Chữ Hán: ${err.message}` });
-    } finally {
-      setBatchKanjiSaving(false);
-    }
   }
 
   async function handleRejectKanji(card) {
@@ -1073,9 +741,7 @@ function App() {
         }),
       });
 
-      setDictionaryCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       setEntries((prev) => prev.map((c) => (c.id === updated.id ? { ...c, jp: updated.jp, romaji: updated.romaji, vi: updated.vi } : c)));
-      setCustomCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       if (currentQuestion && currentQuestion.entry.id === card.id) {
         currentQuestion.entry.jp = updated.jp;
       }
@@ -1100,9 +766,7 @@ function App() {
         }),
       });
 
-      setDictionaryCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       setEntries((prev) => prev.map((c) => (c.id === updated.id ? { ...c, jp: updated.jp, romaji: updated.romaji, vi: updated.vi } : c)));
-      setCustomCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       if (currentQuestion && currentQuestion.entry.id === card.id) {
         currentQuestion.entry.jp = updated.jp;
       }
@@ -1179,7 +843,7 @@ function App() {
   // Keyboard shortcuts: Space/Enter to advance & 1..4 keys for options/ratings
   useEffect(() => {
     function handleKeyDown(event) {
-      if (event.defaultPrevented || event.isComposing || isModalOpen || importValidation || batchKanjiModalOpen || isBackupModalOpen || confirmation || event.ctrlKey || event.metaKey || event.altKey || event.target?.isContentEditable || event.target?.tagName === 'SELECT') return;
+      if (event.defaultPrevented || event.isComposing || isModalOpen || isBackupModalOpen || confirmation || event.ctrlKey || event.metaKey || event.altKey || event.target?.isContentEditable || event.target?.tagName === 'SELECT') return;
       if (event.target && (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA')) {
         if (event.key === 'Enter') {
           if ((tab === 'quiz' || tab === 'review') && quizStatus && !quizSaving) {
@@ -1314,7 +978,7 @@ function App() {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [tab, quizStatus, quizSaving, currentQuestion, autoRateByResponseTime, autoRating, cardSaving, current, revealed, flashcardStatus, studyMode, flashcardOptions, entries.length, isModalOpen, importValidation, batchKanjiModalOpen, isBackupModalOpen, confirmation]);
+  }, [tab, quizStatus, quizSaving, currentQuestion, autoRateByResponseTime, autoRating, cardSaving, current, revealed, flashcardStatus, studyMode, flashcardOptions, entries.length, isModalOpen, isBackupModalOpen, confirmation]);
 
   function openQuizSetup(kind = 'TEST') {
     if (quizSession && !quizDone) {
@@ -1566,27 +1230,6 @@ function App() {
     }
   }
 
-  async function deleteDeck(deck) {
-    if (quizSession && !quizDone) { setNotice({ message: 'Kết thúc phiên học trước khi xóa bộ từ.' }); return; }
-    if (!await askConfirmation(`Xóa bộ “${deck.title}”, PDF gốc và tiến độ của bộ này?`, 'Xóa bộ từ', 'Xóa bộ từ')) return;
-    setBusy(true);
-    setError('');
-    try {
-      await api(`/api/decks/${deck.id}`, { method: 'DELETE' });
-      const scope = selectedDeckId === deck.id ? 'all' : selectedDeckId;
-      setSelectedDeckId(scope);
-      setQuizSession(null);
-      setQuizDone(false);
-      await loadCards(scope);
-      await refreshDecks(scope);
-      await refreshDictionary();
-    } catch (deleteError) {
-      setError(`Không xóa được bộ: ${deleteError.message}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function promptText(entry, kMode = testKanjiMode) {
     return mode === 'jp-vi' ? renderTestJp(entry, kMode) : entry.vi;
   }
@@ -1609,15 +1252,10 @@ function App() {
 
   const studyTab = ['flashcards', 'quiz', 'review'].includes(tab);
   const sessionActive = Boolean(quizSession && !quizDone);
-  const otherDialogOpen = Boolean(importValidation || batchKanjiModalOpen || isBackupModalOpen || confirmation);
-  const modalEditor = isModalOpen && (tab !== 'dictionary' || smallScreen);
-  const editor = isModalOpen ? <VocabularyEditor key={editorKey} card={editingCard} cards={dictionaryCards}
-    requestRef={editorRequestRef} modal={modalEditor} suspended={otherDialogOpen} onSave={saveVocabulary} onClose={() => setIsModalOpen(false)} onSpeak={speakJapanese}
-    onSaved={(card, keepAdding) => setNotice({ message: keepAdding ? 'Đã lưu từ. Bạn có thể thêm từ tiếp theo.' : 'Đã lưu từ vựng.', card })}/> : null;
-
-  function setDictionaryFilters(filters) {
-    setDictSearchQuery(filters.search); setDictDeckFilter(filters.deck); setDictStatusFilter(filters.status); setDictRowSelect(filters.row); setDictSortOrder(filters.sort);
-  }
+  const otherDialogOpen = Boolean(isBackupModalOpen || confirmation);
+  const editor = isModalOpen ? <VocabularyEditor key={editorKey} card={editingCard} cards={entries}
+    requestRef={editorRequestRef} modal={isModalOpen} suspended={otherDialogOpen} onSave={saveVocabulary} onClose={() => setIsModalOpen(false)} onSpeak={speakJapanese}
+    onSaved={(card, keepAdding) => setNotice({ message: keepAdding ? 'Đã lưu từ. Bạn có thể thêm từ tiếp theo.' : 'Đã lưu từ vựng.' })}/> : null;
 
   function navigate(section) {
     const go = () => setTab(section === 'study' ? (sessionActive ? quizMode === 'DUE' ? 'review' : 'quiz' : 'flashcards') : section);
@@ -1630,10 +1268,11 @@ function App() {
 
   return (
     <div className="app">
-      <div inert={otherDialogOpen || (modalEditor && tab !== 'dictionary') || (isModalOpen && smallScreen)}>
-        <AppHeader section={studyTab ? 'study' : tab} onNavigate={navigate} sessionActive={sessionActive} dueCount={dueCount}/>
+      <div className="jp-paper-grain jp-motif" aria-hidden="true" />
+      <div inert={otherDialogOpen || isModalOpen}>
+        <AppHeader section={studyTab ? 'study' : tab} onNavigate={navigate} sessionActive={sessionActive} dueCount={dueCount} theme={theme} onToggleTheme={() => setTheme(t => (t === 'sumi' ? 'washi' : 'sumi'))}/>
       </div>
-      <main id="app-main" className={`app-main ${studyTab ? 'study-page' : ''}`} inert={otherDialogOpen || (modalEditor && tab !== 'dictionary')}>
+      <main id="app-main" className={`app-main ${studyTab ? 'study-page' : ''}`} inert={otherDialogOpen || isModalOpen}>
       {studyTab && <div className="study-page-heading"><div><span className="eyebrow">Học và ghi nhớ</span><h1>Học tập</h1></div><div className="study-summary"><b>{entries.length}</b> từ trong phạm vi <span>·</span> <b>{dueCount}</b> đến hạn</div></div>}
       {studyTab && <div className="study-navigation">
         <nav className="tabs" aria-label="Hình thức học">
@@ -1641,39 +1280,23 @@ function App() {
           <button disabled={loading || busy || Boolean(sessionActive && quizMode !== 'TEST')} className={tab === 'quiz' ? 'active' : ''} aria-current={tab === 'quiz' ? 'page' : undefined} onClick={() => openQuizSetup('TEST')}>Kiểm tra</button>
           <button disabled={loading || busy || Boolean(sessionActive && quizMode !== 'DUE')} className={tab === 'review' ? 'active' : ''} aria-current={tab === 'review' ? 'page' : undefined} onClick={() => openQuizSetup('DUE')}>Ôn đến hạn <span>{dueCount}</span></button>
         </nav>
-        <div className="study-context"><label htmlFor="deck-select" className="sr-only">Bộ học</label><select id="deck-select" value={selectedDeckId} disabled={busy || loading || sessionActive} onChange={event => selectDeck(event.target.value)}><option value="all">Tất cả bộ</option>{customDeck && <option value="custom">Từ tùy chỉnh · {customDeck.cardCount} từ</option>}{decks.map(deck => <option key={deck.id} value={deck.id}>{deck.title} · {deck.cardCount} từ</option>)}</select><label htmlFor="direction-select" className="sr-only">Chiều học</label><select id="direction-select" value={mode} disabled={sessionActive || busy || loading} onChange={async event => {
+        <div className="study-context"><label htmlFor="deck-select" className="sr-only">Bộ học</label><select id="deck-select" value={selectedDeckId} disabled={busy || loading || sessionActive} onChange={event => selectDeck(event.target.value)}><option value="all">Tất cả bộ</option>{decks.map(deck => <option key={deck.id} value={deck.id}>{deck.title} · {deck.cardCount} từ</option>)}</select><label htmlFor="direction-select" className="sr-only">Chiều học</label><select id="direction-select" value={mode} disabled={sessionActive || busy || loading} onChange={async event => {
           const direction = event.target.value; setMode(direction);
           try { await loadCards(selectedDeckId, direction); await updateQuizSetupPool(selectedDeckId, includeCustom, direction); }
           catch (error) { setError(error.message); }
         }}><option value="jp-vi">Nhật → Việt</option><option value="vi-jp">Việt → Nhật</option></select></div>
       </div>}
-      {notice && <div className="workspace-notice" role="status"><Icon name="check" size={17}/><span>{notice.message}</span>{notice.card && <button type="button" className="text-button" onClick={() => {
-        const reveal = () => { setTab('dictionary'); setDictionaryFilters({ search: notice.card.jp, deck: 'all', status: 'all', row: 'all', sort: 'gojuon-asc' }); };
-        if (isModalOpen) editorRequestRef.current?.(() => { setIsModalOpen(false); reveal(); }); else reveal();
-      }}>Xem từ đã lưu</button>}<button type="button" className="icon-button" aria-label="Ẩn thông báo" onClick={() => setNotice(null)}><Icon name="close" size={16}/></button></div>}
+      {notice && <div className="workspace-notice" role="status"><Icon name="check" size={17}/><span>{notice.message}</span><button type="button" className="icon-button" aria-label="Ẩn thông báo" onClick={() => setNotice(null)}><Icon name="close" size={16}/></button></div>}
       {error && <div className="feedback bad" role="alert">{error}</div>}
       {sessionActive && !['quiz', 'review'].includes(tab) && <div className="session-return"><span>Phiên học đang tạm dừng · thời gian trả lời được giữ lại</span><button type="button" className="text-button" onClick={() => navigate('study')}>Tiếp tục phiên học <Icon name="arrow" size={15}/></button></div>}
       {loading && <section className="loading-workspace" aria-busy="true" aria-label="Đang tải bộ từ và tiến độ"><div className="skeleton skeleton-title"/><div className="skeleton"/><div className="skeleton"/><div className="skeleton"/><span role="status">Đang tải bộ từ và tiến độ…</span></section>}
 
       <ExamWorkspace active={tab === 'exams'}/>
       {tab === 'grammar' && <GrammarLearningWorkspace/>}
-      {tab === 'bunpro' && <BunproWorkspace onLearned={async () => {
-        await refreshDictionary(); await refreshDecks();
-        if (!sessionActive) await loadCards();
-      }}/>}
+      {tab === 'bunpro' && <BunproWorkspace/>}
 
-      {!loading && tab === 'dictionary' && <DictionaryWorkspace cards={dictionaryCards} visibleCards={sortedDictionaryCards}
-        decks={decks} customDeck={customDeck} filters={{ search: dictSearchQuery, deck: dictDeckFilter, status: dictStatusFilter, row: dictRowSelect, sort: dictSortOrder }}
-        setFilters={setDictionaryFilters} rowCounts={rowCounts} viewMode={dictViewMode} setViewMode={setDictViewMode} showRomaji={dictShowRomaji} setShowRomaji={setDictShowRomaji}
-        editor={editor} editingId={isModalOpen ? editingCard?.id : null} onAdd={openAddModal} onEdit={openEditModal} onDelete={handleDeleteCard}
-        onSpeak={speakJapanese} onBatchKanji={openBatchKanjiModal} onFlushKana={handleRejectKanji} onImport={() => navigate('import')} blocked={otherDialogOpen || (isModalOpen && smallScreen)}/>}
-
-      {!loading && tab === 'import' && <DeckLibrary decks={decks} customDeck={customDeck} customCards={customCards} showCustomList={showCustomList}
-        onToggleCustom={toggleShowCustomCards} busy={busy} onAdd={openAddModal} onEdit={openEditModal} onDeleteCard={handleDeleteCard}
-        onDictionary={() => { setDictDeckFilter('custom'); setTab('dictionary'); }} onFiles={handleFiles} onDeleteDeck={deleteDeck} onBackup={openBackup}
-        onStudy={async deckId => { if (sessionActive) { setNotice({ message: 'Kết thúc phiên học hiện tại trước khi chọn bộ khác.' }); return; } await selectDeck(deckId); setTab('flashcards'); }}/>}
-      {!loading && tab === 'settings' && <SettingsPanel sessionActive={sessionActive} preferences={{ kanjiMode: testKanjiMode, romajiMode, studyMode, questionType: quizQuestionType, autoRate: autoRateByResponseTime, fontSize: flashcardFontSize, againDelaySeconds }}
-        onBackup={openBackup} onImport={() => navigate('import')} onChange={(key, value) => {
+      {!loading && tab === 'settings' && <SettingsPanel sessionActive={sessionActive} theme={theme} onChangeTheme={v => setTheme(v === 'sumi' ? 'sumi' : 'washi')} nihonMotifs={nihonMotifs} onToggleNihonMotifs={setNihonMotifs} preferences={{ kanjiMode: testKanjiMode, romajiMode, studyMode, questionType: quizQuestionType, autoRate: autoRateByResponseTime, fontSize: flashcardFontSize, againDelaySeconds }}
+        onBackup={openBackup} onChange={(key, value) => {
           if (key === 'kanjiMode') handleSetTestKanjiMode(value);
           if (key === 'romajiMode') handleSetRomajiMode(value);
           if (key === 'studyMode') handleSetStudyMode(value);
@@ -2225,7 +1848,7 @@ function App() {
                           <span className="rule-text">&gt; 75%</span>
                         </div>
                         <div className="rule-pill again">
-                          <span className="rule-badge">⌛ Again</span>
+                          <span className="rule-badge">Again</span>
                           <span className="rule-text">Hết giờ</span>
                         </div>
                       </div>
@@ -2401,7 +2024,7 @@ function App() {
                           onClick={() => setDisableRepeatTimeout(true)}
                           title="Tắt timeout cho câu ôn lại này"
                         >
-                          ⏸️ Tắt tính giờ cho câu này
+                          Tắt tính giờ cho câu này
                         </button>
                       )}
                     </div>
@@ -2419,7 +2042,7 @@ function App() {
                       }}
                       title="Bật tính giờ cho câu này"
                     >
-                      ▶️ Bật lại tính giờ
+                      Bật lại tính giờ
                     </button>
                   </div>
                 )
@@ -2463,7 +2086,7 @@ function App() {
                           onClick={() => handleSaveSuggestedKanji(currentQuestion.entry, promptDetails.kanji, promptDetails.reading)}
                           title="Lưu chữ Hán gợi ý này vào thẻ từ trong DB"
                         >
-                          💾 Lưu Hán tự “{promptDetails.kanji}”
+                          Lưu Hán tự “{promptDetails.kanji}”
                         </button>
                       )}
 
@@ -2734,291 +2357,11 @@ function App() {
         </section>
       )}
 
-      {!loading && tab === 'flashcards' && !current && <section className="workspace-empty"><Icon name="book" size={30}/><h2>{flashcardLeechOnly ? 'Không có từ khó trong phạm vi này' : 'Chưa có từ để học'}</h2><p>Chọn bộ khác, thêm từ hoặc nhập từ giáo trình PDF để bắt đầu.</p><div className="inline-actions">{flashcardLeechOnly && <button className="button-secondary" onClick={async () => { setFlashcardLeechOnly(false); try { await loadCards(selectedDeckId, mode, false); } catch (error) { setError(error.message); } }}>Hiện tất cả từ</button>}<button className="button-secondary" onClick={() => navigate('import')}>Mở Bộ từ</button><button className="button-primary" onClick={openAddModal}>Thêm từ</button></div></section>}
+      {!loading && tab === 'flashcards' && !current && <section className="workspace-empty"><Icon name="book" size={30}/><h2>{flashcardLeechOnly ? 'Không có từ khó trong phạm vi này' : 'Chưa có từ để học'}</h2><p>{flashcardLeechOnly ? 'Tắt lọc từ khó để xem lại các từ khác.' : 'Các bộ từ Marugoto cũ đã được dọn sạch. Hãy mở Bunpro để tiếp tục học.'}</p><div className="inline-actions">{flashcardLeechOnly && <button className="button-secondary" onClick={async () => { setFlashcardLeechOnly(false); try { await loadCards(selectedDeckId, mode, false); } catch (error) { setError(error.message); } }}>Hiện tất cả từ</button>}<button className="button-primary" onClick={() => navigate('bunpro')}>Mở Bunpro</button></div></section>}
       </main>
-      {isModalOpen && tab !== 'dictionary' && <div className="floating-editor"><div className="editor-scrim" onClick={() => editorRequestRef.current?.()}/>{editor}</div>}
+      {isModalOpen && <div className="floating-editor"><div className="editor-scrim" onClick={() => editorRequestRef.current?.()}/>{editor}</div>}
 
-      {importValidation && (
-        <DialogFrame label="Kiểm tra từ vựng trước khi nhập PDF" busy={busy} onClose={() => setImportValidation(null)} className="import-validation-modal">
-            <div className="modal-header">
-              <h3>Kiểm tra từ vựng trước khi nhập PDF</h3>
-              <button aria-label="Đóng xem trước PDF" disabled={busy} className="close-btn" onClick={() => setImportValidation(null)}><Icon name="close"/></button>
-            </div>
-
-            <div className="validation-summary-box">
-              <div className="validation-file-info">
-                File: <b>{importValidation.parsedFiles.map((f) => f.file.name).join(', ')}</b>
-              </div>
-              <div className="validation-stats-grid">
-                <div className="val-stat-pill total">
-                  <span className="stat-num">{importValidation.parsedFiles.reduce((s, f) => s + f.entries.length, 0)}</span>
-                  <span className="stat-label">Tổng từ trong PDF</span>
-                </div>
-                <div className="val-stat-pill unique">
-                  <span className="stat-num">{importValidation.parsedFiles.reduce((s, f) => s + f.dupResult.uniqueCards.length, 0)}</span>
-                  <span className="stat-label">Từ mới hợp lệ</span>
-                </div>
-                <div className="val-stat-pill duplicate">
-                  <span className="stat-num">{importValidation.parsedFiles.reduce((s, f) => s + f.dupResult.duplicates.length, 0)}</span>
-                  <span className="stat-label">Từ đã có</span>
-                </div>
-                <div className="val-stat-pill kanji">
-                  <span className="stat-num">{importValidation.parsedFiles.reduce((s, f) => s + (f.mappedCount || 0), 0)}</span>
-                  <span className="stat-label">Gợi ý Chữ Hán</span>
-                </div>
-              </div>
-
-              <div className="import-kanji-choice">
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    checked={importValidation.autoMapKanji ?? true}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setImportValidation((prev) => {
-                        const updatedFiles = prev.parsedFiles.map((f) => {
-                          const chosenEntries = checked ? f.entries : f.rawEntries;
-                          return {
-                            ...f,
-                            autoMapKanji: checked,
-                            dupResult: findDuplicates(chosenEntries, dictionaryCards),
-                          };
-                        });
-                        return {
-                          ...prev,
-                          autoMapKanji: checked,
-                          parsedFiles: updatedFiles,
-                        };
-                      });
-                    }}
-                  />
-                  <span>
-                    <b>Tự động gán Chữ Hán 1-1</b> cho {importValidation.parsedFiles.reduce((s, f) => s + (f.mappedCount || 0), 0)} từ phù hợp (Ví dụ: さかな → 魚（さかな）)
-                  </span>
-                </label>
-              </div>
-            </div>
-
-            <div className="validation-options-panel">
-              <div className="option-title-label">Kiểm soát từ vựng trùng lặp:</div>
-              <label className={`val-radio-card ${importValidation.skipDuplicates ? 'selected' : ''}`}>
-                <input
-                  type="radio"
-                  name="dup-strategy"
-                  checked={importValidation.skipDuplicates}
-                  onChange={() => setImportValidation((prev) => ({ ...prev, skipDuplicates: true }))}
-                />
-                <div className="val-radio-text">
-                  <div className="val-radio-head">
-                    <b>Bỏ qua các từ đã tồn tại (Khuyến nghị)</b>
-                    <span className="val-rec-badge">Tránh trùng lặp FSRS</span>
-                  </div>
-                  <div className="val-radio-desc">
-                    Chỉ nạp {importValidation.parsedFiles.reduce((s, f) => s + f.dupResult.uniqueCards.length, 0)} từ mới chưa có trong thư viện. Tiến độ ôn tập của các từ cũ không bị xáo trộn.
-                  </div>
-                </div>
-              </label>
-
-              <label className={`val-radio-card ${!importValidation.skipDuplicates ? 'selected' : ''}`}>
-                <input
-                  type="radio"
-                  name="dup-strategy"
-                  checked={!importValidation.skipDuplicates}
-                  onChange={() => setImportValidation((prev) => ({ ...prev, skipDuplicates: false }))}
-                />
-                <div className="val-radio-text">
-                  <div className="val-radio-head">
-                    <b>Vẫn nhập tất cả ({importValidation.parsedFiles.reduce((s, f) => s + f.entries.length, 0)} từ)</b>
-                  </div>
-                  <div className="val-radio-desc">
-                    Tạo thẻ cho toàn bộ từ trong file PDF, chấp nhận việc từ vựng bị lặp lại ở nhiều bộ.
-                  </div>
-                </div>
-              </label>
-            </div>
-
-            <div className="duplicates-detail-section">
-              <div className="dup-section-header">
-                <span>Chi tiết các từ đã tồn tại ({importValidation.parsedFiles.reduce((s, f) => s + f.dupResult.duplicates.length, 0)} từ):</span>
-              </div>
-              <div className="dup-table-scroll">
-                <table className="dup-table">
-                  <thead>
-                    <tr>
-                      <th>Từ trong PDF</th>
-                      <th>Từ đã có</th>
-                      <th>Thuộc bộ</th>
-                      <th>Lý do phát hiện</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {importValidation.parsedFiles.flatMap((f) => f.dupResult.duplicates).map((dup, i) => (
-                      <tr key={i}>
-                        <td>
-                          <b>{dup.candidate.jp}</b>
-                          <div className="dup-sub-vi">{dup.candidate.vi}</div>
-                        </td>
-                        <td>
-                          <b>{dup.existing.jp}</b>
-                          <div className="dup-sub-vi">{dup.existing.vi}</div>
-                        </td>
-                        <td>
-                          <span className={`deck-tag ${dup.existing.deckId === 'custom' ? 'custom' : ''}`}>
-                            {dup.existing.deckTitle || (dup.existing.deckId === 'custom' ? 'Tùy chỉnh' : 'PDF')}
-                          </span>
-                        </td>
-                        <td>
-                          <span className="dup-reason-badge">{dup.reason}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={busy}
-                onClick={() => setImportValidation(null)}
-              >
-                Hủy bỏ
-              </button>
-              <button
-                type="button"
-                className="primary"
-                disabled={busy || (importValidation.skipDuplicates && importValidation.parsedFiles.reduce((s, f) => s + f.dupResult.uniqueCards.length, 0) === 0)}
-                onClick={() => executeImport(importValidation.parsedFiles, importValidation.skipDuplicates, importValidation.autoMapKanji ?? true)}
-              >
-                {busy
-                  ? 'Đang nhập…'
-                  : `Xác nhận nhập (${importValidation.skipDuplicates
-                      ? importValidation.parsedFiles.reduce((s, f) => s + f.dupResult.uniqueCards.length, 0)
-                      : importValidation.parsedFiles.reduce((s, f) => s + f.entries.length, 0)} từ) →`}
-              </button>
-            </div>
-        </DialogFrame>
-      )}
-
-      {/* ✨ Batch Auto Map Kanji Modal */}
-      {batchKanjiModalOpen && (
-        <DialogFrame label="Tự động gán Chữ Hán" busy={batchKanjiSaving} onClose={() => setBatchKanjiModalOpen(false)} className="batch-kanji-modal">
-            <div className="modal-header">
-              <h3>Tự động gán Chữ Hán cho Từ điển</h3>
-              <button aria-label="Đóng gợi ý Chữ Hán" disabled={batchKanjiSaving} className="close-btn" onClick={() => setBatchKanjiModalOpen(false)}><Icon name="close"/></button>
-            </div>
-
-            <div className="batch-scope-box">
-              <span className="batch-scope-title">Phạm vi quét và cập nhật:</span>
-              <div className="batch-scope-options">
-                <label className={`batch-scope-pill ${batchKanjiScope === 'all' ? 'active' : ''}`}>
-                  <input
-                    type="radio"
-                    name="batch-scope"
-                    checked={batchKanjiScope === 'all'}
-                    onChange={() => switchBatchScope('all')}
-                  />
-                  <span>Toàn bộ thư viện ({dictionaryCards.length} từ)</span>
-                </label>
-                <label className={`batch-scope-pill ${batchKanjiScope === 'filtered' ? 'active' : ''}`}>
-                  <input
-                    type="radio"
-                    name="batch-scope"
-                    checked={batchKanjiScope === 'filtered'}
-                    onChange={() => switchBatchScope('filtered')}
-                  />
-                  <span>Bộ từ đang lọc ({sortedDictionaryCards.length} từ)</span>
-                </label>
-              </div>
-            </div>
-
-            <div className="batch-kanji-summary">
-              Tìm thấy <b>{batchKanjiPreview.length}</b> từ vựng có thể tự động gán Chữ Hán chuẩn 1-1 theo giáo trình Marugoto. Đã chọn <b>{batchKanjiSelected.size}</b> từ để cập nhật.
-              <div className="batch-kanji-note">
-                Lịch sử và tiến độ ôn tập của từng từ được giữ nguyên sau khi cập nhật.
-              </div>
-            </div>
-
-            {batchKanjiPreview.length === 0 ? (
-              <div className="empty-hint" style={{ padding: '24px', textAlign: 'center' }}>
-                Không tìm thấy từ nào cần gán Chữ Hán trong phạm vi này (tất cả các từ đã có Chữ Hán).
-              </div>
-            ) : (
-              <div className="dup-table-scroll" style={{ maxHeight: '320px' }}>
-                <table className="batch-kanji-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: '40px', textAlign: 'center' }}>
-                        <input
-                          type="checkbox"
-                          aria-label="Chọn tất cả gợi ý Chữ Hán"
-                          checked={batchKanjiSelected.size === batchKanjiPreview.length && batchKanjiPreview.length > 0}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setBatchKanjiSelected(new Set(batchKanjiPreview.map((p) => p.id)));
-                            } else {
-                              setBatchKanjiSelected(new Set());
-                            }
-                          }}
-                        />
-                      </th>
-                      <th>Từ gốc</th>
-                      <th>Chữ Hán được gán</th>
-                      <th>Nghĩa</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {batchKanjiPreview.map((item) => (
-                      <tr key={item.id}>
-                        <td style={{ textAlign: 'center' }}>
-                          <input
-                            type="checkbox"
-                            aria-label={`Chọn gợi ý cho ${item.originalJp}`}
-                            checked={batchKanjiSelected.has(item.id)}
-                            onChange={(e) => {
-                              const next = new Set(batchKanjiSelected);
-                              if (e.target.checked) next.add(item.id);
-                              else next.delete(item.id);
-                              setBatchKanjiSelected(next);
-                            }}
-                          />
-                        </td>
-                        <td><b>{item.originalJp}</b></td>
-                        <td>
-                          <b className="mapped-kanji">{renderJpDisplay(item.mappedJp)}</b>
-                        </td>
-                        <td>{item.vi}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            <div className="modal-actions" style={{ marginTop: '18px' }}>
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={batchKanjiSaving}
-                onClick={() => setBatchKanjiModalOpen(false)}
-              >
-                Hủy bỏ
-              </button>
-              <button
-                type="button"
-                className="primary"
-                disabled={batchKanjiSaving || batchKanjiSelected.size === 0}
-                onClick={handleApplyBatchKanji}
-              >
-                {batchKanjiSaving ? 'Đang cập nhật…' : `Áp dụng Chữ Hán (${batchKanjiSelected.size} từ)`}
-              </button>
-            </div>
-        </DialogFrame>
-      )}
-
-      {/* 💾 Backup & Restore Modal */}
+      {/* Backup & Restore Modal */}
       {isBackupModalOpen && (
         <DialogFrame label="Sao lưu và khôi phục dữ liệu" busy={backupLoading} suspended={Boolean(confirmation)} onClose={() => setIsBackupModalOpen(false)} className="backup-modal-card">
             <div className="modal-header">
@@ -3084,9 +2427,6 @@ function App() {
                           try {
                             await refreshDecks('all');
                             await loadCards('all');
-                            await refreshDictionary();
-                            const custom = await api('/api/study/cards?deckId=custom&mode=all');
-                            setCustomCards(custom.cards || []);
                           } catch {
                             setBackupStatus({ type: 'success', message: 'Đã khôi phục dữ liệu. Chưa tải lại được danh sách; hãy tải lại trang.' });
                           }
@@ -3112,7 +2452,7 @@ function App() {
 
             {backupStatus && (
               <div className={`backup-result-box ${backupStatus.type}`}>
-                {backupStatus.type === 'success' ? '✓ ' : '⚠️ '}
+                {backupStatus.type === 'success' ? '✓ ' : '! '}
                 {backupStatus.message}
               </div>
             )}
