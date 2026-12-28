@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="#254f43"/><path d="M15 35V14h7l2 9 2-9h7v21h-5V22l-3 13h-2l-3-13v13z" fill="#fff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <rect x="2" y="2" width="44" height="44" rx="5" fill="#b84a39"/>
+  <rect x="5.5" y="5.5" width="37" height="37" rx="3" fill="none" stroke="#fcfbf7" stroke-opacity="0.45" stroke-width="1.5"/>
+  <text x="24" y="34" text-anchor="middle" fill="#fcfbf7" font-family="'Shippori Mincho', 'Yu Mincho', 'Hiragino Mincho ProN', 'Noto Serif JP', Georgia, serif" font-size="29" font-weight="700">ま</text>
+</svg>

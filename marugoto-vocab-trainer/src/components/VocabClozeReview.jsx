@@ -1,7 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import { progressLabel } from '../bunproProgress.js';
+import { summarizeQueueTiers } from '../vocabAnki.js';
 import { VocabExamples } from './BunproVocabDetail.jsx';
+import './vocab-anki.css';
 import './vocab-cloze.css';
 
 const formatDue = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
@@ -63,7 +65,7 @@ function CompletionStamp({ correct }) {
   );
 }
 
-export function VocabClozeReview({ level, onChanged }) {
+export function VocabClozeReview({ level, onChanged, dueEntries = [] }) {
   const [queue, setQueue] = useState(null), [index, setIndex] = useState(0);
   const [schedule, setSchedule] = useState(null), [scheduleError, setScheduleError] = useState('');
   const [scheduleAttempt, setScheduleAttempt] = useState(0);
@@ -80,6 +82,12 @@ export function VocabClozeReview({ level, onChanged }) {
   const count = Number(countInput);
   const canChooseCount = !scheduleError && schedule?.dueCount > 0;
   const countValid = canChooseCount && Number.isInteger(count) && count > 0 && count <= schedule.dueCount;
+
+  const tierSummary = useMemo(() => summarizeQueueTiers(dueEntries), [dueEntries]);
+  const dueDisplay = schedule?.dueCount ?? dueEntries.length;
+  const correctCount = useMemo(() => results.filter(r => r.correct).length, [results]);
+  const accuracy = results.length > 0 ? Math.round((correctCount / results.length) * 100) : null;
+  const recentResults = useMemo(() => [...results].reverse(), [results]);
 
   useEffect(() => {
     if (card) return;
@@ -178,89 +186,185 @@ export function VocabClozeReview({ level, onChanged }) {
 
   const panelState = feedback ? (feedback.correct ? 'is-correct' : 'is-missed') : '';
 
+  const rail = (
+    <aside className="anki-rail cloze-rail" aria-label="Thông tin phiên ôn theo câu">
+      <div className="anki-rail-section">
+        <div className="anki-rail-heading">
+          <span>Phiên ôn</span>
+          <span className="anki-rail-heading-ja jp-motif" aria-hidden="true">進捗</span>
+        </div>
+        <div className="anki-kpi-grid">
+          <div className="anki-kpi-cell">
+            <span>Đã ôn</span>
+            <strong>{results.length}</strong>
+          </div>
+          <div className="anki-kpi-cell is-due">
+            <span>Còn hạn</span>
+            <strong>{dueDisplay}</strong>
+          </div>
+          <div className="anki-kpi-cell">
+            <span>Chính xác</span>
+            <strong>{accuracy === null ? '—' : `${accuracy}%`}</strong>
+          </div>
+        </div>
+        {card && (
+          <div className="anki-front-meta" style={{ marginTop: 0 }}>
+            Lượt hiện tại: {String(index + 1).padStart(2, '0')} / {String(queue.length).padStart(2, '0')} · {level}
+          </div>
+        )}
+      </div>
+
+      <div className="anki-rail-section">
+        <div className="anki-rail-heading">
+          <span>Hàng đợi đến hạn</span>
+          <span className="anki-rail-heading-ja jp-motif" aria-hidden="true">階級</span>
+        </div>
+        <div className="anki-tier-list">
+          {tierSummary.map(item => {
+            const pct = dueEntries.length > 0 ? (item.count / dueEntries.length) * 100 : 0;
+            return (
+              <div className={`anki-tier-row ${item.count === 0 ? 'is-zero' : ''}`} key={item.tier}>
+                <div className="anki-tier-meta">
+                  <span className="anki-tier-name">
+                    <span>{item.label}</span>
+                    <span className="jp-kanji-sub jp-motif" aria-hidden="true">{item.kanji}</span>
+                  </span>
+                  <span className="anki-tier-count">{item.count}</span>
+                </div>
+                <div className="anki-tier-bar" aria-hidden="true">
+                  <div className={`anki-tier-fill tier-${item.tier.toLowerCase()}`} style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="anki-rail-section anki-rail-grow">
+        <div className="anki-rail-heading">
+          <span>Vừa ôn</span>
+          <span className="anki-rail-heading-ja jp-motif" aria-hidden="true">履歴</span>
+        </div>
+        {recentResults.length > 0 ? (
+          <ul className="anki-recent-list" aria-label="Từ vừa ôn trong lượt này">
+            {recentResults.map(r => (
+              <li key={`${r.progress.entryId}-${r.progress.revision}`}>
+                <span className="anki-recent-word" lang="ja">{r.title}</span>
+                <span className={`anki-summary-badge ${r.correct ? 'rating-good' : 'rating-again'}`}>
+                  {r.correct ? 'Đúng' : 'Ôn lại'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="anki-recent-empty">
+            Các từ bạn trả lời trong lượt này sẽ hiển thị tại đây.
+          </p>
+        )}
+
+        <div className="cloze-rules-note">
+          <div className="cloze-rule-row"><span>Điền đúng</span><strong>Tăng 1 bậc</strong></div>
+          <div className="cloze-rule-row"><span>Dùng gợi ý</span><strong>Giữ bậc</strong></div>
+          <div className="cloze-rule-row"><span>Chưa nhớ</span><strong>Giảm bậc · 10 phút</strong></div>
+        </div>
+      </div>
+    </aside>
+  );
+
   return <section className="cloze-review" aria-label="Ôn từ theo câu" data-testid="vocab-cloze">
-    <SumieVignettes />
     {error && <p className="catalog-error" role="alert">{error}</p>}
     {notice && <p className="catalog-notice" role="status">{notice}</p>}
-    {!card ? <div className="cloze-panel cloze-session">
-      <div className="jp-shiori is-hanko jp-motif" aria-hidden="true" />
-      <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
-      <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
-      <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
-      <span className="jp-tonbo br jp-motif" aria-hidden="true" />
-      <h2>{queue?.length ? 'Đã xong lượt ôn' : 'Ôn từ theo câu'}</h2>
-      {scheduleError ? <p className="catalog-error" role="alert">{scheduleError} <button type="button" className="text-button"
-        onClick={() => setScheduleAttempt(attempt => attempt + 1)}>Tải lại lịch ôn</button></p>
-        : schedule ? <p data-testid="cloze-schedule" role="status">{schedule.dueCount
-          ? `${schedule.dueCount} từ ${level} đến hạn ôn`
-          : schedule.nextDueAt ? <>Từ {level} tiếp theo đến hạn lúc <DueTime at={schedule.nextDueAt} /></>
-          : `Chưa có từ ${level} đến hạn ôn.`}</p>
-        : <p role="status">Đang lấy lịch ôn…</p>}
-      {results.length > 0 && <ul className="cloze-summary" data-testid="cloze-summary">{results.map(r => <li key={r.progress.entryId}>
-        <span lang="ja"><RubyText text={r.title} reading={r.reading} /></span><span>{r.meaning}</span><small>{r.progress.dueAt
-          ? <>Ôn tiếp lúc <DueTime at={r.progress.dueAt} /></> : progressLabel(r.progress)}</small>
-      </li>)}</ul>}
-      {(queue !== null || canChooseCount) && <form className="cloze-round" onSubmit={e => { e.preventDefault(); start(); }}>
-        {canChooseCount && <div className="cloze-round-size">
-          <label htmlFor="cloze-count">Số từ mỗi lượt</label>
-          <input id="cloze-count" data-testid="cloze-count" type="number" inputMode="numeric" required
-            min={1} max={schedule.dueCount} step={1} value={countInput} disabled={busy}
-            aria-invalid={!countValid} aria-describedby={countValid ? undefined : 'cloze-count-range'}
-            onChange={e => setSelectedCount(e.target.value)} />
-          <button type="button" className="button-secondary" data-testid="cloze-all" disabled={busy}
-            onClick={() => setSelectedCount(String(schedule.dueCount))}>Tất cả</button>
-          {!countValid && <small id="cloze-count-range">Nhập số nguyên từ 1 đến {schedule.dueCount}.</small>}
-        </div>}
-        <div className="inline-actions">{queue !== null && <button type="button" className="button-secondary" data-testid="cloze-finish"
-          disabled={busy} onClick={() => { setQueue(null); setResults([]); setNotice(''); setError(''); }}>Xong</button>}
-          {canChooseCount && <button type="submit" className="button-primary" disabled={busy || !countValid} data-testid="cloze-start">
-            {busy ? 'Đang lấy câu…' : `${queue?.length ? 'Ôn thêm' : 'Ôn'}${countValid ? ' ' + count : ''} từ`}</button>}
+    <div className="cloze-desk">
+      {card && <progress aria-label="Tiến độ phiên" value={index + Number(!!feedback)} max={queue.length} />}
+      {!card ? <div className="cloze-panel cloze-session">
+        <SumieVignettes />
+        <div className="jp-shiori is-hanko jp-motif" aria-hidden="true" />
+        <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
+        <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
+        <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
+        <span className="jp-tonbo br jp-motif" aria-hidden="true" />
+        <div className="jp-tategaki jp-motif cloze-tategaki" aria-hidden="true">日々の練習・文脈</div>
+        <div className="cloze-stage-body">
+          <h2>{queue?.length ? 'Đã xong lượt ôn' : 'Ôn từ theo câu'}</h2>
+          {scheduleError ? <p className="catalog-error" role="alert">{scheduleError} <button type="button" className="text-button"
+            onClick={() => setScheduleAttempt(attempt => attempt + 1)}>Tải lại lịch ôn</button></p>
+            : schedule ? <p data-testid="cloze-schedule" role="status">{schedule.dueCount
+              ? `${schedule.dueCount} từ ${level} đến hạn ôn`
+              : schedule.nextDueAt ? <>Từ {level} tiếp theo đến hạn lúc <DueTime at={schedule.nextDueAt} /></>
+              : `Chưa có từ ${level} đến hạn ôn.`}</p>
+            : <p role="status">Đang lấy lịch ôn…</p>}
+          {results.length > 0 && <ul className="cloze-summary" data-testid="cloze-summary">{results.map(r => <li key={r.progress.entryId}>
+            <span lang="ja"><RubyText text={r.title} reading={r.reading} /></span><span>{r.meaning}</span><small>{r.progress.dueAt
+              ? <>Ôn tiếp lúc <DueTime at={r.progress.dueAt} /></> : progressLabel(r.progress)}</small>
+          </li>)}</ul>}
+          {(queue !== null || canChooseCount) && <form className="cloze-round" onSubmit={e => { e.preventDefault(); start(); }}>
+            {canChooseCount && <div className="cloze-round-size">
+              <label htmlFor="cloze-count">Số từ mỗi lượt</label>
+              <input id="cloze-count" data-testid="cloze-count" type="number" inputMode="numeric" required
+                min={1} max={schedule.dueCount} step={1} value={countInput} disabled={busy}
+                aria-invalid={!countValid} aria-describedby={countValid ? undefined : 'cloze-count-range'}
+                onChange={e => setSelectedCount(e.target.value)} />
+              <button type="button" className="button-secondary" data-testid="cloze-all" disabled={busy}
+                onClick={() => setSelectedCount(String(schedule.dueCount))}>Tất cả</button>
+              {!countValid && <small id="cloze-count-range">Nhập số nguyên từ 1 đến {schedule.dueCount}.</small>}
+            </div>}
+            <div className="inline-actions">{queue !== null && <button type="button" className="button-secondary" data-testid="cloze-finish"
+              disabled={busy} onClick={() => { setQueue(null); setResults([]); setNotice(''); setError(''); }}>Xong</button>}
+              {canChooseCount && <button type="submit" className="button-primary" disabled={busy || !countValid} data-testid="cloze-start">
+                {busy ? 'Đang lấy câu…' : `${queue?.length ? 'Ôn thêm' : 'Ôn'}${countValid ? ' ' + count : ''} từ`}</button>}
+            </div>
+          </form>}
         </div>
-      </form>}
-    </div> : <div className={`cloze-panel ${panelState}`}>
-      <progress aria-label="Tiến độ phiên" value={index + Number(!!feedback)} max={queue.length} />
-      <div className="jp-shiori is-hanko jp-motif" aria-hidden="true" />
-      <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
-      <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
-      <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
-      <span className="jp-tonbo br jp-motif" aria-hidden="true" />
-      <div className="jp-tategaki jp-motif cloze-tategaki" aria-hidden="true">日々の練習・文脈</div>
-      <div className="cloze-toolbar"><span>{String(index + 1).padStart(2, '0')} / {String(queue.length).padStart(2, '0')} · {level}</span>
-        <label className="cloze-furi-toggle"><input className="jp-check" type="checkbox" checked={furigana} onChange={e => setFurigana(e.target.checked)} /> Furigana</label></div>
-      {card.adapted && <small className="cloze-adapted-note">Câu biên soạn</small>}
-      <p className="cloze-sentence" data-testid="cloze-sentence" lang="ja"><Sentence segments={feedback?.segments || card.segments} furigana={furigana} /></p>
-      <p className="cloze-translation" data-testid="cloze-translation" lang="en">{card.translationEn}</p>
-      {feedback ? <div className="cloze-feedback" role="status">
-        <div className="cloze-stamp-wrap"><CompletionStamp correct={feedback.correct} /></div>
-        <div className="cloze-feedback-main">
-          <strong className="cloze-feedback-title">{feedback.correct ? 'Đúng' : 'Cần ôn lại'} · <span lang="ja">{feedback.title}（{feedback.reading}）</span></strong>
-          <p className="cloze-feedback-meaning">{feedback.meaning}</p>
-          <p className="catalog-coverage" data-testid="cloze-next-due">{progressLabel(feedback.progress)}{feedback.progress.dueAt &&
-            <> · Ôn tiếp lúc <DueTime at={feedback.progress.dueAt} /></>}</p>
+      </div> : <div className={`cloze-panel ${panelState}`}>
+        <SumieVignettes />
+        <div className="jp-shiori is-hanko jp-motif" aria-hidden="true" />
+        <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
+        <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
+        <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
+        <span className="jp-tonbo br jp-motif" aria-hidden="true" />
+        <div className="jp-tategaki jp-motif cloze-tategaki" aria-hidden="true">日々の練習・文脈</div>
+        <div className="cloze-toolbar"><span>{String(index + 1).padStart(2, '0')} / {String(queue.length).padStart(2, '0')} · {level}</span>
+          <label className="cloze-furi-toggle"><input className="jp-check" type="checkbox" checked={furigana} onChange={e => setFurigana(e.target.checked)} /> Furigana</label></div>
+        <div className="cloze-stage-body">
+          <div key={card.exampleId} className="cloze-prompt-enter">
+            {card.adapted && <small className="cloze-adapted-note">Câu biên soạn</small>}
+            <p className="cloze-sentence" data-testid="cloze-sentence" lang="ja"><Sentence segments={feedback?.segments || card.segments} furigana={furigana} /></p>
+            <p className="cloze-translation" data-testid="cloze-translation" lang="en">{card.translationEn}</p>
+          </div>
+          {feedback ? <div className="cloze-feedback" role="status">
+            <div className="cloze-stamp-wrap"><CompletionStamp correct={feedback.correct} /></div>
+            <div className="cloze-feedback-main">
+              <strong className="cloze-feedback-title">{feedback.correct ? 'Đúng' : 'Cần ôn lại'} · <span lang="ja">{feedback.title}（{feedback.reading}）</span></strong>
+              <p className="cloze-feedback-meaning">{feedback.meaning}</p>
+              <p className="catalog-coverage" data-testid="cloze-next-due">{progressLabel(feedback.progress)}{feedback.progress.dueAt &&
+                <> · Ôn tiếp lúc <DueTime at={feedback.progress.dueAt} /></>}</p>
+            </div>
+            <div className="inline-actions"><button className="button-primary" onClick={next} disabled={busy} data-testid="cloze-next">
+              {index + 1 === queue.length ? 'Kết thúc phiên' : 'Tiếp tục'}</button>
+              {!examples && <button className="text-button" disabled={busy} onClick={showExamples}>Xem các ví dụ</button>}</div>
+            {examples && <VocabExamples data={examples} />}
+          </div> : <form onSubmit={e => { e.preventDefault(); if (!imeEnter.current) submit(false); }}>
+            <label htmlFor="vocab-cloze-answer">Nhập từ gốc hoặc dạng dùng trong câu</label>
+            <div className="cloze-input-row"><input key={card.exampleId} ref={input} id="vocab-cloze-answer" data-testid="cloze-answer"
+              autoFocus lang="ja" autoComplete="off" spellCheck={false} maxLength={250}
+              placeholder="Kana hoặc kanji" value={answer} disabled={busy || !!pending}
+              aria-invalid={Boolean(retryMessage)} aria-describedby={retryMessage ? 'cloze-retry-message' : undefined}
+              onChange={e => { setAnswer(e.target.value); setRetryMessage(''); }} onCompositionStart={() => { composing.current = true; }}
+              onCompositionEnd={() => { composing.current = false; }}
+              onKeyDown={e => { imeEnter.current = e.key === 'Enter' && (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229); }}
+              onKeyUp={() => { imeEnter.current = false; }} onBlur={() => { imeEnter.current = false; }} />
+              <button className="button-primary" data-testid="cloze-check" disabled={busy || conflict || (!pending && !answer.trim())}>
+                {busy ? 'Đang kiểm tra…' : pending ? 'Gửi lại' : 'Kiểm tra'}</button></div>
+            {retryMessage && <p id="cloze-retry-message" className="catalog-error" role="status">{retryMessage}</p>}
+            {conflict && <button type="button" className="button-secondary" disabled={busy} onClick={() => run(synchronize)}>Đồng bộ lại thẻ</button>}
+            {hinted && <p role="status" className="cloze-hint">{card.hint}</p>}
+            <div className="cloze-tools"><button type="button" className="text-button" data-testid="cloze-hint" disabled={busy || hinted || !!pending}
+              onClick={() => { setHinted(true); input.current?.focus(); }}>Gợi ý</button>
+              <button type="button" className="text-button" data-testid="cloze-reveal" disabled={busy || !!pending} onClick={() => submit(true)}>Chưa nhớ</button></div>
+          </form>}
         </div>
-        <div className="inline-actions"><button className="button-primary" onClick={next} disabled={busy} data-testid="cloze-next">
-          {index + 1 === queue.length ? 'Kết thúc phiên' : 'Tiếp tục'}</button>
-          {!examples && <button className="text-button" disabled={busy} onClick={showExamples}>Xem các ví dụ</button>}</div>
-        {examples && <VocabExamples data={examples} />}
-      </div> : <form onSubmit={e => { e.preventDefault(); if (!imeEnter.current) submit(false); }}>
-        <label htmlFor="vocab-cloze-answer">Nhập từ gốc hoặc dạng dùng trong câu</label>
-        <div className="cloze-input-row"><input key={card.exampleId} ref={input} id="vocab-cloze-answer" data-testid="cloze-answer"
-          autoFocus lang="ja" autoComplete="off" spellCheck={false} maxLength={250}
-          placeholder="Kana hoặc kanji" value={answer} disabled={busy || !!pending}
-          aria-invalid={Boolean(retryMessage)} aria-describedby={retryMessage ? 'cloze-retry-message' : undefined}
-          onChange={e => { setAnswer(e.target.value); setRetryMessage(''); }} onCompositionStart={() => { composing.current = true; }}
-          onCompositionEnd={() => { composing.current = false; }}
-          onKeyDown={e => { imeEnter.current = e.key === 'Enter' && (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229); }}
-          onKeyUp={() => { imeEnter.current = false; }} onBlur={() => { imeEnter.current = false; }} />
-          <button className="button-primary" data-testid="cloze-check" disabled={busy || conflict || (!pending && !answer.trim())}>
-            {busy ? 'Đang kiểm tra…' : pending ? 'Gửi lại' : 'Kiểm tra'}</button></div>
-        {retryMessage && <p id="cloze-retry-message" className="catalog-error" role="status">{retryMessage}</p>}
-        {conflict && <button type="button" className="button-secondary" disabled={busy} onClick={() => run(synchronize)}>Đồng bộ lại thẻ</button>}
-        {hinted && <p role="status" className="cloze-hint">{card.hint}</p>}
-        <div className="cloze-tools"><button type="button" className="text-button" data-testid="cloze-hint" disabled={busy || hinted || !!pending}
-          onClick={() => { setHinted(true); input.current?.focus(); }}>Gợi ý</button>
-          <button type="button" className="text-button" data-testid="cloze-reveal" disabled={busy || !!pending} onClick={() => submit(true)}>Chưa nhớ</button></div>
-      </form>}
-    </div>}
+      </div>}
+      {rail}
+    </div>
   </section>;
 }

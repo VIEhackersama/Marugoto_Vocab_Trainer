@@ -105,6 +105,7 @@ export function BunproVocabDetail({ entry, busy, onClose, onAssign, onLearn, onS
     <div className="jp-tategaki jp-motif detail-tategaki" aria-hidden="true">
       {kanjiLesson ? `語彙帳・第${kanjiLesson}課` : '語彙帳'}
     </div>
+    <div className="vocab-detail-inner">
     <div className="catalog-detail-top"><span>Lesson {String(entry.lesson).padStart(2, '0')} · {progressLabel(entry)}</span><button disabled={busy} className="text-button" onClick={onClose}>Đóng</button></div>
     <div className="detail-headword">
       <h2 lang="ja">{c.title}</h2>
@@ -132,5 +133,6 @@ export function BunproVocabDetail({ entry, busy, onClose, onAssign, onLearn, onS
     </>}
     {editing && <VocabEditor entry={entry} busy={busy} onCancel={() => setEditing(false)} onSave={async draft => { if (await onSave(entry.id, draft)) setEditing(false); }} />}
     <a href={entry.sourceUrl} target="_blank" rel="noreferrer">Xem nguồn Bunpro ↗</a>
+    </div>
   </aside>;
 }

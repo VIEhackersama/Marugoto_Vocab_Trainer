@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import { downloadProgress, parseProgress, progressCsv, progressTemplate, stageLabel } from '../bunproProgress.js';
+import { Pagination } from './Pagination.jsx';
 
 const date = value => value ? new Date(value).toLocaleString('vi-VN') : '—';
 const statuses = { NEW: 'Mới', UPDATE: 'Thay đổi', UNCHANGED: 'Giữ nguyên', ERROR: 'Cần xử lý' };
@@ -72,7 +73,7 @@ export function BunproProgressImport({ onChanged }) {
           <td>{statuses[row.status]}<small>{row.message}</small></td>
         </tr>)}
       </tbody></table></div>
-      <div className="catalog-pagination"><button disabled={busy || page === 1} onClick={() => setPage(page - 1)}>Trước</button><span>Trang {page} / {Math.max(1, Math.ceil(preview.rows.length / 100))}</span><button disabled={busy || page * 100 >= preview.rows.length} onClick={() => setPage(page + 1)}>Sau</button></div>
+      <Pagination page={page} totalPages={Math.max(1, Math.ceil(preview.rows.length / 100))} disabled={busy} onPageChange={setPage} />
     </>}
   </section>;
 }

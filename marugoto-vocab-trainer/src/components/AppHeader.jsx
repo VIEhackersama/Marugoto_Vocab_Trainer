@@ -4,8 +4,6 @@ import { Icon } from './Icon.jsx';
 export function AppHeader({
   section,
   onNavigate,
-  sessionActive,
-  dueCount,
   theme = 'washi',
   onToggleTheme,
 }) {
@@ -31,7 +29,6 @@ export function AppHeader({
         </button>
         <nav aria-label="Điều hướng chính">
           {[
-            ['study', 'Học tập'],
             ['bunpro', 'Bunpro'],
             ['grammar', 'Ngữ pháp'],
             ['exams', 'Bài kiểm tra'],
@@ -45,12 +42,6 @@ export function AppHeader({
               onClick={() => onNavigate(id)}
             >
               {label}
-              {id === 'study' && dueCount > 0 && (
-                <span className="nav-count">{dueCount}</span>
-              )}
-              {id === 'study' && sessionActive && (
-                <span className="session-dot" title="Phiên học đang diễn ra" />
-              )}
             </button>
           ))}
         </nav>

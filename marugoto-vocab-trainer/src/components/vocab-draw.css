@@ -1,0 +1,1114 @@
+/* Japanese Karuta 5-Card Draw Table */
+.draw-desk {
+  position: relative;
+  width: 100%;
+  margin: 1rem 0 2.5rem;
+  padding: 1.15rem 1.25rem 1.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.draw-desk-kanji {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(7rem, 18vw, 15rem);
+  font-family: var(--font-jp-serif);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  color: var(--ink);
+  opacity: 0.028;
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+  z-index: 0;
+}
+:root[data-theme='sumi'] .draw-desk-kanji {
+  opacity: 0.036;
+}
+
+.draw-desk-wagara {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  border-bottom: 1px solid var(--line);
+  z-index: 1;
+}
+
+/* Top Daiji ordinal ledger strip */
+.draw-top-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  padding-bottom: 0.95rem;
+  margin-bottom: 1.35rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.draw-slots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.draw-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 44px;
+  justify-content: center;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+  color: var(--faint);
+  font-family: var(--font-jp-serif);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  transition: border-color 180ms var(--ease-jp), background-color 180ms var(--ease-jp), color 180ms var(--ease-jp);
+}
+.draw-slot.is-active {
+  border-color: var(--brand);
+  background: var(--tint);
+  color: var(--brand);
+  box-shadow: inset 0 -2px 0 var(--brand);
+}
+.draw-slot.is-confirmed {
+  border-color: var(--hanko);
+  background: var(--hanko-tint);
+  color: var(--hanko);
+}
+.draw-slot.is-skipped {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  color: var(--muted);
+  opacity: 0.85;
+}
+.draw-slot-mark {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.92;
+}
+
+.draw-top-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.25rem;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.draw-scope-note {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--faint);
+}
+
+.draw-auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.draw-fallback-note {
+  position: relative;
+  z-index: 2;
+  margin: -0.45rem 0 1.15rem;
+  padding: 0.55rem 0.85rem;
+  border-left: 2px solid var(--warn);
+  background: var(--warn-tint);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.draw-error {
+  position: relative;
+  z-index: 2;
+  margin-bottom: 1rem;
+}
+
+/* 3-Zone Card Table */
+.draw-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 205px minmax(0, 1fr) 230px;
+  gap: 1.5rem;
+  align-items: start;
+  min-height: clamp(470px, calc(100dvh - 320px), 640px);
+}
+
+/* Left Zone: Stacked Lacquer Deck (Yamafuda) */
+.draw-deck-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.85rem 0.65rem 1.1rem;
+  border-right: 1px solid var(--line);
+  min-height: 100%;
+}
+
+.draw-zone-head {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.draw-zone-head span:last-child {
+  font-family: var(--font-jp-serif);
+  font-size: 12px;
+  color: var(--faint);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0.08em;
+}
+
+.yamafuda-stack {
+  position: relative;
+  width: 146px;
+  height: 208px;
+  margin-top: 0.5rem;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+  transition: transform 200ms var(--ease-jp);
+}
+.yamafuda-stack.is-clickable {
+  cursor: pointer;
+}
+.yamafuda-stack.is-clickable:hover:not(:disabled) {
+  transform: translateY(-4px);
+}
+.yamafuda-stack.is-clickable:hover:not(:disabled) .yamafuda-layer.layer-top {
+  box-shadow: 0 12px 24px rgba(18, 28, 24, 0.24);
+}
+.yamafuda-stack:disabled {
+  opacity: 1;
+}
+
+.yamafuda-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  background: #1b3d34;
+  border: 1px solid rgba(252, 251, 247, 0.22);
+  box-shadow: 0 4px 12px rgba(18, 28, 24, 0.16);
+  overflow: hidden;
+  transition: transform 240ms var(--ease-jp), opacity 200ms ease;
+}
+:root[data-theme='sumi'] .yamafuda-layer {
+  background: #142620;
+  border-color: rgba(216, 178, 106, 0.28);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
+}
+
+.yamafuda-layer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--wagara-url);
+  background-size: 36px 36px;
+  opacity: 0.18;
+  pointer-events: none;
+}
+.yamafuda-layer::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border: 1px solid rgba(218, 186, 118, 0.48);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.yamafuda-layer.layer-3 {
+  transform: translate(-6px, 6px) rotate(-4deg);
+  opacity: 0.72;
+}
+.yamafuda-layer.layer-2 {
+  transform: translate(4px, 3px) rotate(2.4deg);
+  opacity: 0.88;
+}
+.yamafuda-layer.layer-top {
+  display: grid;
+  place-items: center;
+  transform: rotate(-0.8deg);
+}
+
+.yamafuda-kamon {
+  position: relative;
+  z-index: 1;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(235, 206, 146, 0.65);
+  box-shadow: inset 0 0 0 3px transparent, inset 0 0 0 4px rgba(235, 206, 146, 0.32);
+  display: grid;
+  place-items: center;
+  color: #f3e6c4;
+  font-family: var(--font-jp-serif);
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.yamafuda-empty {
+  width: 146px;
+  height: 208px;
+  margin-top: 0.5rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 1rem;
+  color: var(--faint);
+  font-family: var(--font-jp-serif);
+  font-size: 13px;
+}
+
+.draw-deck-caption {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.5;
+  margin: 0;
+}
+.draw-deck-caption strong {
+  font-family: var(--font-mono);
+  color: var(--ink);
+}
+
+/* Center Zone: Active 3D Karuta Reading Stage */
+.draw-stage-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0.5rem 0.5rem 0.25rem;
+  min-width: 0;
+}
+
+.karuta-sweep {
+  width: 100%;
+  max-width: 520px;
+}
+.karuta-sweep.is-deal-in {
+  animation: jpCardDealIn 380ms var(--ease-jp) backwards;
+}
+.karuta-sweep.is-exit-confirm {
+  animation: jpCardSweepConfirm 240ms cubic-bezier(0.4, 0, 0.85, 0.3) forwards;
+}
+.karuta-sweep.is-exit-skip {
+  animation: jpCardSweepSkip 220ms cubic-bezier(0.4, 0, 0.85, 0.3) forwards;
+}
+
+.karuta-perspective {
+  perspective: 1300px;
+  width: 100%;
+}
+
+.karuta-tilt {
+  transform: rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg));
+  transition: transform 180ms ease-out;
+  transform-style: preserve-3d;
+}
+
+.karuta-card {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-height: 448px;
+  transform-style: preserve-3d;
+  transition: transform 580ms var(--ease-jp);
+}
+.karuta-card.is-revealed {
+  transform: rotateY(180deg);
+}
+
+.karuta-face {
+  grid-area: 1 / 1;
+  position: relative;
+  width: 100%;
+  min-height: 448px;
+  border-radius: 5px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+}
+
+/* Back Face (Ura — Lacquer Card Back) */
+.karuta-face-back {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.15rem;
+  padding: 2.2rem 2rem;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(91, 184, 150, 0.16), transparent 62%),
+    #1b3d34;
+  border: 1px solid rgba(218, 186, 118, 0.42);
+  box-shadow: 0 14px 32px rgba(18, 28, 24, 0.22);
+  color: #f3e6c4;
+  cursor: pointer;
+  pointer-events: auto;
+  text-align: center;
+  transition: box-shadow 220ms var(--ease-jp), border-color 220ms var(--ease-jp);
+}
+:root[data-theme='sumi'] .karuta-face-back {
+  background:
+    radial-gradient(circle at 50% 44%, rgba(91, 184, 150, 0.14), transparent 62%),
+    #12231d;
+  border-color: rgba(216, 178, 106, 0.36);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+}
+.karuta-card:not(.is-revealed) .karuta-face-back:hover {
+  border-color: rgba(235, 206, 146, 0.78);
+  box-shadow: 0 18px 38px rgba(18, 28, 24, 0.28);
+}
+.karuta-card.is-revealed .karuta-face-back {
+  pointer-events: none;
+}
+
+.karuta-back-wagara {
+  position: absolute;
+  inset: 0;
+  background-image: var(--wagara-url);
+  background-size: 46px 46px;
+  opacity: 0.2;
+  pointer-events: none;
+}
+.karuta-back-frame {
+  position: absolute;
+  inset: 12px;
+  border: 1px solid rgba(235, 206, 146, 0.48);
+  box-shadow: inset 0 0 0 4px transparent, inset 0 0 0 5px rgba(235, 206, 146, 0.22);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.karuta-back-ordinal {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: rgba(243, 230, 196, 0.78);
+}
+.karuta-back-seal {
+  position: relative;
+  z-index: 1;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  border: 2px solid rgba(235, 206, 146, 0.78);
+  box-shadow: inset 0 0 0 5px transparent, inset 0 0 0 6px rgba(235, 206, 146, 0.36);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-jp-serif);
+  font-size: 52px;
+  font-weight: 700;
+  color: #f6ebd0;
+  animation: jpDeckFloat 3.4s ease-in-out infinite;
+}
+.karuta-back-title {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-jp-serif);
+  font-size: 16px;
+  letter-spacing: 0.34em;
+  color: rgba(243, 230, 196, 0.9);
+  margin: 0;
+}
+.karuta-back-cta {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 6px 14px;
+  border: 1px solid rgba(235, 206, 146, 0.5);
+  border-radius: var(--radius-sm);
+  background: rgba(252, 251, 247, 0.08);
+  font-size: 12.5px;
+  color: #f6ebd0;
+}
+
+/* Front Face (Omote — Warm Washi Karuta Face) */
+.karuta-face-front {
+  transform: rotateY(180deg);
+  display: flex;
+  flex-direction: column;
+  padding: 1.55rem 2.2rem 1.45rem 1.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow:
+    0 12px 28px rgba(20, 26, 23, 0.1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+}
+:root[data-theme='sumi'] .karuta-face-front {
+  background: #1e2320;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
+}
+.karuta-card.is-revealed .karuta-face-front {
+  pointer-events: auto;
+}
+
+.karuta-inner-frame {
+  position: absolute;
+  inset: 8px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.karuta-sheen {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at var(--glare-x, 50%) var(--glare-y, 35%),
+    rgba(255, 255, 255, 0.16),
+    transparent 55%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+.karuta-card.is-revealed:hover .karuta-sheen {
+  opacity: 1;
+}
+:root[data-theme='sumi'] .karuta-sheen {
+  background: radial-gradient(
+    circle at var(--glare-x, 50%) var(--glare-y, 35%),
+    rgba(236, 234, 226, 0.08),
+    transparent 55%
+  );
+}
+
+.karuta-tategaki {
+  position: absolute;
+  right: 18px;
+  top: 60px;
+  font-size: 11px;
+  color: var(--faint);
+  opacity: 0.72;
+}
+
+.karuta-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-right: 1.5rem;
+  margin-bottom: 1.25rem;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.karuta-daiji-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--brand);
+  font-weight: 600;
+}
+.karuta-daiji-pill b {
+  font-family: var(--font-jp-serif);
+  font-size: 14px;
+}
+
+.karuta-word-block {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0 0.7rem;
+}
+.karuta-word-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  max-width: 100%;
+}
+.karuta-term {
+  margin: 0;
+  font-family: var(--font-jp-serif) !important;
+  font-size: clamp(2.5rem, 4.6vw, 3.35rem);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.karuta-reading {
+  margin: 0;
+  font-family: var(--font-jp);
+  font-size: 1.05rem;
+  color: var(--muted);
+}
+.karuta-audio-btn {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.karuta-audio-btn:hover {
+  background: var(--row-hover);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.karuta-hanko-rule {
+  position: relative;
+  z-index: 1;
+  width: 34px;
+  height: 2px;
+  margin: 0.35rem auto 0.9rem;
+  background: var(--hanko);
+  opacity: 0.85;
+}
+
+.karuta-meaning {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  margin-bottom: 1rem;
+}
+.karuta-meaning-vi {
+  margin: 0;
+  font-size: 1.22rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.karuta-meaning-en {
+  margin: 0.3rem 0 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.karuta-meaning .vocab-tags {
+  justify-content: center;
+  margin-top: 0.65rem;
+}
+
+.karuta-draft-note {
+  position: relative;
+  z-index: 1;
+  margin: 0 0 0.75rem;
+  padding: 0.45rem 0.7rem;
+  border-left: 2px solid var(--warn);
+  background: var(--warn-tint);
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+/* Example Sentence Box on Card Front */
+.karuta-example-box {
+  position: relative;
+  z-index: 1;
+  margin-top: auto;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+.karuta-example-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--faint);
+}
+.karuta-furi-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+.karuta-example-jp {
+  margin: 0;
+  font-size: 1.22rem;
+  line-height: 2.1;
+  color: var(--ink);
+}
+.karuta-example-jp rt {
+  font-size: 0.56em;
+  color: var(--muted);
+}
+.karuta-example-gloss {
+  margin: 0.3rem 0 0;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.karuta-example-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+/* Hanko Slam Stamp Overlay */
+.karuta-hanko-seal {
+  position: absolute;
+  top: 52px;
+  right: 34px;
+  z-index: 5;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  width: 82px;
+  height: 82px;
+}
+.karuta-hanko-seal::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--hanko);
+  opacity: 0;
+  animation: jpInkRing 460ms var(--ease-jp) forwards;
+}
+.karuta-hanko-seal svg {
+  color: var(--hanko);
+  animation: jpHankoSlam 340ms var(--ease-jp) forwards;
+}
+
+/* Action Bar below Card */
+.draw-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  margin-top: 1.25rem;
+  width: 100%;
+  max-width: 520px;
+}
+.draw-actions .button-primary,
+.draw-actions .button-secondary {
+  min-width: 168px;
+  padding: 10px 18px;
+  font-size: 13.5px;
+}
+
+.draw-shortcuts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-top: 0.85rem;
+  font-size: 11px;
+  color: var(--faint);
+}
+.draw-shortcuts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* Right Zone: Processed Tray */
+.draw-tray-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.85rem 0.65rem 1rem 1rem;
+  border-left: 1px solid var(--line);
+  min-height: 100%;
+}
+
+.draw-tray-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.draw-tray-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+  animation: jpViewEnter 200ms var(--ease-jp) backwards;
+}
+.draw-tray-word {
+  min-width: 0;
+}
+.draw-tray-word strong {
+  display: block;
+  font-family: var(--font-jp);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.draw-tray-word small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.draw-mini-seal {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-jp-serif);
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.draw-mini-seal.is-confirmed {
+  border: 1.5px solid var(--hanko);
+  color: var(--hanko);
+  background: var(--hanko-tint);
+}
+.draw-mini-seal.is-skipped {
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--line-strong);
+  color: var(--faint);
+}
+
+.draw-tray-empty {
+  margin: 0.5rem 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--faint);
+}
+
+/* Summary 5-Card Fanned Karuta Spread */
+.draw-summary {
+  position: relative;
+  z-index: 2;
+  padding: 0.5rem 0.25rem 0.5rem;
+  animation: jpViewEnter 240ms var(--ease-jp) backwards;
+}
+.draw-summary-head {
+  text-align: center;
+  max-width: 38rem;
+  margin: 0 auto 1.45rem;
+}
+.draw-summary-head h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.45rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.draw-summary-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.draw-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.9rem;
+  margin-bottom: 1.65rem;
+}
+
+.draw-summary-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0.95rem 0.9rem 0.85rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: 0 6px 16px rgba(20, 26, 23, 0.06);
+  animation: jpCardDealIn 320ms var(--ease-jp) backwards;
+}
+.draw-summary-card:nth-child(2) { animation-delay: 45ms; }
+.draw-summary-card:nth-child(3) { animation-delay: 90ms; }
+.draw-summary-card:nth-child(4) { animation-delay: 135ms; }
+.draw-summary-card:nth-child(5) { animation-delay: 180ms; }
+.draw-summary-card.is-confirmed {
+  border-color: var(--hanko);
+  box-shadow: inset 0 2px 0 var(--hanko), 0 6px 16px rgba(20, 26, 23, 0.07);
+}
+.draw-summary-card.is-skipped {
+  border-style: dashed;
+}
+
+.draw-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin-bottom: 0.7rem;
+  font-family: var(--font-jp-serif);
+  font-size: 12px;
+  color: var(--faint);
+}
+.draw-summary-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.draw-summary-badge.is-confirmed {
+  background: var(--hanko-tint);
+  color: var(--hanko);
+  border: 1px solid var(--hanko);
+}
+.draw-summary-badge.is-skipped {
+  background: var(--recessed);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.draw-summary-word {
+  margin: 0;
+  font-family: var(--font-jp-serif) !important;
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.draw-summary-reading {
+  margin: 0.15rem 0 0.45rem;
+  font-family: var(--font-jp);
+  font-size: 12px;
+  color: var(--muted);
+}
+.draw-summary-meaning {
+  margin: 0 0 0.85rem;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  flex: 1;
+}
+.draw-summary-card .button-secondary {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 11.5px;
+}
+
+.draw-summary-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+/* Empty State */
+.draw-empty {
+  position: relative;
+  z-index: 2;
+  max-width: 34rem;
+  margin: 2.5rem auto;
+  text-align: center;
+  padding: 2rem 1.5rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+.draw-empty h2 {
+  margin: 0 0 0.45rem;
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.draw-empty p {
+  margin: 0 0 1.25rem;
+  color: var(--muted);
+}
+
+/* Keyframes */
+@keyframes jpCardDealIn {
+  from {
+    opacity: 0;
+    transform: translate(-38px, 14px) rotate(-6deg) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes jpCardSweepConfirm {
+  to {
+    opacity: 0;
+    transform: translate(110px, -18px) rotate(7deg) scale(0.9);
+  }
+}
+@keyframes jpCardSweepSkip {
+  to {
+    opacity: 0;
+    transform: translate(-90px, 18px) rotate(-5deg) scale(0.94);
+  }
+}
+@keyframes jpHankoSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2.15) rotate(-22deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.92) rotate(-7deg);
+  }
+  100% {
+    opacity: 0.94;
+    transform: scale(1) rotate(-9deg);
+  }
+}
+@keyframes jpInkRing {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+@keyframes jpDeckFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+:root[data-motifs='off'] .karuta-tategaki,
+:root[data-motifs='off'] .karuta-back-wagara,
+:root[data-motifs='off'] .draw-desk-wagara {
+  display: none !important;
+}
+
+/* Responsive */
+@media (max-width: 1100px) {
+  .draw-grid {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    gap: 1.25rem;
+  }
+  .draw-deck-zone {
+    display: none;
+  }
+  .draw-tray-zone {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: 1rem 0 0;
+  }
+  .draw-tray-list {
+    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  }
+  .draw-summary-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .draw-desk {
+    padding: 0.9rem 0.85rem 1.35rem;
+  }
+  .draw-slots {
+    gap: 0.3rem;
+  }
+  .draw-slot {
+    min-width: 36px;
+    padding: 3px 5px;
+    font-size: 12px;
+  }
+  .karuta-card,
+  .karuta-face {
+    min-height: 410px;
+  }
+  .karuta-face-front {
+    padding: 1.25rem 1.2rem 1.2rem;
+  }
+  .karuta-head {
+    padding-right: 1.85rem;
+  }
+  .karuta-tategaki,
+  .draw-shortcuts {
+    display: none;
+  }
+  .karuta-hanko-seal {
+    width: 66px;
+    height: 66px;
+    top: 48px;
+    right: 22px;
+  }
+  .draw-actions .button-primary,
+  .draw-actions .button-secondary {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 10px;
+    font-size: 13px;
+  }
+  .draw-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .karuta-card,
+  .karuta-tilt,
+  .karuta-back-seal {
+    transition: none !important;
+    animation: none !important;
+  }
+  .karuta-sweep.is-deal-in,
+  .karuta-sweep.is-exit-confirm,
+  .karuta-sweep.is-exit-skip,
+  .karuta-hanko-seal::before,
+  .karuta-hanko-seal svg {
+    animation: none !important;
+  }
+}

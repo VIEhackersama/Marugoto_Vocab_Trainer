@@ -59,6 +59,9 @@ export function GrammarWorkspace({ initialGroupId = 'noun' }) {
       <span className="eyebrow">Ngữ pháp · Nền tảng A1 → N5</span>
       <h1 id="grammar-heading">Chia động từ, danh từ & tính từ</h1>
       <p>Bắt đầu từ です / ます, rồi đối chiếu thể thường. Mỗi bảng có cách đọc và quy tắc để tự chia từ mới.</p>
+      <span className="jp-hero-kanji jp-motif" aria-hidden="true">
+        活用<span className="jp-hero-kanji-sub">文法</span>
+      </span>
     </div>
     <nav className="grammar-groups grammar-six-groups" aria-label="Nhóm từ">
       {GROUPS.map(item => <button type="button" key={item.id} aria-pressed={groupId === item.id}
@@ -66,7 +69,7 @@ export function GrammarWorkspace({ initialGroupId = 'noun' }) {
         <span>{item.label}</span><small lang="ja">{item.ja}</small>
       </button>)}
     </nav>
-    <div className="grammar-surface">
+    <div key={groupId} className="grammar-surface view-stage">
       <div className="grammar-intro"><h2>{group.title}</h2><p>{group.intro}</p></div>
       <div className="grammar-controls">
         <div className="grammar-example-field">

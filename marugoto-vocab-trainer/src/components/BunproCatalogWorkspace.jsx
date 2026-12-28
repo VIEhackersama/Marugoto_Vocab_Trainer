@@ -1,12 +1,41 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client.js';
 import { filterVocab, TIERS, TIER_LABELS, POS_LABELS } from '../bunproVocab.js';
 import { BunproVocabDetail } from './BunproVocabDetail.jsx';
 import { BunproGrammarDetail } from './BunproGrammarDetail.jsx';
-import { BunproProgressImport } from './BunproProgressImport.jsx';
 import { SRS_STAGES, stageLabel, progressLabel } from '../bunproProgress.js';
-import { BunproProgressReview } from './BunproProgressReview.jsx';
-import { VocabClozeReview } from './VocabClozeReview.jsx';
+import { Icon } from './Icon.jsx';
+import { Pagination } from './Pagination.jsx';
+import { REVIEW_MODE_KEY, normalizeReviewMode } from '../vocabAnki.js';
+
+const BunproProgressImport = lazy(() =>
+  import('./BunproProgressImport.jsx').then((m) => ({
+    default: m.BunproProgressImport,
+  })),
+);
+const VocabClozeReview = lazy(() =>
+  import('./VocabClozeReview.jsx').then((m) => ({
+    default: m.VocabClozeReview,
+  })),
+);
+const VocabAnkiReview = lazy(() =>
+  import('./VocabAnkiReview.jsx').then((m) => ({
+    default: m.VocabAnkiReview,
+  })),
+);
+const VocabNewWordDraw = lazy(() =>
+  import('./VocabNewWordDraw.jsx').then((m) => ({
+    default: m.VocabNewWordDraw,
+  })),
+);
+
+function ViewFallback() {
+  return (
+    <div className="workspace-loading" role="status">
+      Đang tải…
+    </div>
+  );
+}
 
 const jsonRequest = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -28,7 +57,20 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
   const Detail = grammar ? BunproGrammarDetail : BunproVocabDetail;
   const [entries, setEntries] = useState([]);
   const [level, setLevel] = useState('N5');
-  const [view, setView] = useState(initialView);
+  const [view, setView] = useState(grammar && (initialView === 'review' || initialView === 'draw') ? 'catalog' : initialView);
+  const effectiveView = grammar && (view === 'review' || view === 'draw') ? 'catalog' : view;
+  const [vocabReviewMode, setVocabReviewMode] = useState(() => {
+    try {
+      return normalizeReviewMode(localStorage.getItem(REVIEW_MODE_KEY));
+    } catch {
+      return 'cloze';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(REVIEW_MODE_KEY, vocabReviewMode);
+    } catch {}
+  }, [vocabReviewMode]);
   const [filters, setFilters] = useState({ search: '', lesson: 'all', tier: 'all', pos: 'all', state: 'all' });
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState(null);
@@ -124,10 +166,12 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
   }
   const visible = useMemo(() => filterVocab(entries, filters), [entries, filters]);
   const pages = Math.max(1, Math.ceil(visible.length / 50)), currentPage = Math.min(page, pages), items = visible.slice((currentPage - 1) * 50, currentPage * 50);
-  const lessons = [...new Set(entries.map(e => e.lesson))];
-  const due = entries.filter(e => e.learningStatus === 'DUE').length;
+  const lessons = useMemo(() => [...new Set(entries.map(e => e.lesson))], [entries]);
+  const dueEntries = useMemo(() => entries.filter(e => e.learningStatus === 'DUE'), [entries]);
+  const due = dueEntries.length;
   const totalCount = entries.length;
-  const activatedCount = entries.filter(e => e.tier).length;
+  const activatedCount = useMemo(() => entries.filter(e => e.tier).length, [entries]);
+  const totalExamples = useMemo(() => entries.reduce((sum, e) => sum + e.exampleCount, 0), [entries]);
   const tierCounts = useMemo(() => {
     const counts = { all: entries.length, NEW: 0 };
     for (const t of TIERS) counts[t] = 0;
@@ -137,32 +181,196 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
     }
     return counts;
   }, [entries]);
+  const unlearnedCount = tierCounts.NEW ?? 0;
+  function handleDrawConfirmed(entryId, immediateDue) {
+    setEntries(old => old.map(e => e.id === entryId ? {
+      ...e,
+      tier: 'BEGINNER',
+      stage: 1,
+      learningStatus: immediateDue ? 'DUE' : 'LEARNING',
+    } : e));
+  }
   const filter = (field, value) => setFilters(f => ({ ...f, [field]: value }));
   const toggle = id => setChecked(old => { const next = new Set(old); next.has(id) ? next.delete(id) : next.add(id); return next; });
   return <section className="catalog-workspace vocab-workspace" aria-labelledby="bunpro-catalog-heading">
     <div className="workspace-heading"><div><span className="eyebrow">{grammar ? 'Kho ngữ pháp Bunpro' : 'Kho từ vựng Bunpro'}</span><h1 id="bunpro-catalog-heading">Bunpro <span className="catalog-level">{level}</span></h1>
-      {(grammar || view !== 'review') && <p>{grammar ? 'Xem cấu trúc, luyện mẫu câu và chủ động xếp mức học. Lịch ôn ngữ pháp được lưu riêng.' : 'Tra nghĩa, xem ví dụ và chủ động xếp mức học. Lịch ôn Bunpro được lưu riêng.'}</p>}</div>
-      {(grammar || view !== 'review') && <div className="catalog-summary"><strong>{totalCount.toLocaleString('vi-VN')}</strong><span>{noun} · {due} đến hạn ôn</span></div>}</div>
+      {(grammar || effectiveView !== 'review') && <p>{grammar ? 'Xem cấu trúc, ví dụ và chủ động xếp mức học. Lịch ôn ngữ pháp được lưu riêng.' : effectiveView === 'draw' ? 'Rút lần lượt 5 từ “Chưa học” như thẻ bài Nhật. Chỉ khi xác nhận từng thẻ mới chuyển sang Beginner 1.' : 'Tra nghĩa, xem ví dụ và chủ động xếp mức học. Lịch ôn Bunpro được lưu riêng.'}</p>}</div>
+      <span className="jp-hero-kanji jp-motif" aria-hidden="true">
+        {grammar ? '文法' : effectiveView === 'draw' ? '新語' : '語彙'}
+        <span className="jp-hero-kanji-sub">{level === 'N5' ? '初級' : '基礎'}</span>
+      </span>
+      {(grammar || effectiveView !== 'review') && <div className="catalog-summary"><strong>{totalCount.toLocaleString('vi-VN')}</strong><span>{grammar ? `${noun} · ${activatedCount} đã kích hoạt` : `${noun} · ${due} đến hạn ôn`}</span></div>}</div>
 
-    <div className="catalog-subnav-bar">
-      <nav className="catalog-subnav" aria-label="Kho và ôn Bunpro">
-        {[['catalog', grammar ? 'Kho ngữ pháp' : 'Kho từ'], ['review', grammar ? `Ôn Bunpro (${due})` : 'Ôn từ theo câu'], ['progress', 'Nhập tiến độ']].map(([id, label]) => (
-          <button key={id} data-testid={`bunpro-tab-${id}`} disabled={busy} aria-current={view === id ? 'page' : undefined} onClick={() => { closeDetail(); setView(id); }}>{label}</button>
-        ))}
-      </nav>
-      <div className="catalog-level-switch" role="group" aria-label="Chọn cấp độ Bunpro">
-        {['N5', 'N4'].map(lv => (
-          <button key={lv} type="button" className="catalog-level-btn" disabled={busy} aria-pressed={level === lv} onClick={() => setLevel(lv)}>{lv}</button>
-        ))}
+    <div className="workspace-action-bar">
+      {effectiveView === 'catalog' ? (
+        <div className="workspace-action-group">
+          {!grammar && (
+            <>
+              <button
+                type="button"
+                className="button-primary"
+                data-testid="bunpro-tab-review"
+                disabled={busy}
+                onClick={() => { closeDetail(); setView('review'); }}
+              >
+                <Icon name="arrow" size={14} />
+                Ôn từ
+              </button>
+              <button
+                type="button"
+                className="button-secondary vocab-draw-trigger"
+                data-testid="bunpro-tab-draw"
+                disabled={busy || unlearnedCount === 0}
+                onClick={() => { closeDetail(); setView('draw'); }}
+              >
+                <Icon name="cards" size={14} />
+                Bắt đầu từ mới
+                {unlearnedCount > 0 && <span className="vocab-draw-badge">{Math.min(5, unlearnedCount)}</span>}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="button-secondary"
+            data-testid="bunpro-tab-progress"
+            disabled={busy}
+            onClick={() => { closeDetail(); setView('progress'); }}
+          >
+            <Icon name="upload" size={14} />
+            Nhập tiến độ
+          </button>
+        </div>
+      ) : (
+        <div className="workspace-action-group">
+          <button
+            type="button"
+            className="button-secondary"
+            data-testid="bunpro-tab-catalog"
+            disabled={busy}
+            onClick={() => {
+              closeDetail();
+              if (effectiveView === 'draw') load();
+              setView('catalog');
+            }}
+          >
+            <Icon name="arrowLeft" size={14} />
+            {grammar ? 'Kho ngữ pháp' : 'Kho từ'}
+          </button>
+          <span className="workspace-view-crumb">
+            {effectiveView === 'review' ? 'Ôn từ vựng' : effectiveView === 'draw' ? 'Rút thẻ từ mới' : 'Nhập tiến độ'}
+          </span>
+        </div>
+      )}
+
+      <div className="workspace-action-right">
+        {!grammar && effectiveView === 'draw' && (
+          <button
+            type="button"
+            className="button-primary"
+            data-testid="bunpro-tab-review"
+            disabled={busy}
+            onClick={() => { closeDetail(); load(); setView('review'); }}
+          >
+            <Icon name="arrow" size={14} />
+            Ôn từ
+          </button>
+        )}
+        {(effectiveView === 'review' || effectiveView === 'draw') && (
+          <button
+            type="button"
+            className="button-secondary"
+            data-testid="bunpro-tab-progress"
+            disabled={busy}
+            onClick={() => { closeDetail(); setView('progress'); }}
+          >
+            <Icon name="upload" size={14} />
+            Nhập tiến độ
+          </button>
+        )}
+        {!grammar && effectiveView === 'progress' && (
+          <>
+            <button
+              type="button"
+              className="button-primary"
+              data-testid="bunpro-tab-review"
+              disabled={busy}
+              onClick={() => { closeDetail(); setView('review'); }}
+            >
+              <Icon name="arrow" size={14} />
+              Ôn từ
+            </button>
+            <button
+              type="button"
+              className="button-secondary vocab-draw-trigger"
+              data-testid="bunpro-tab-draw"
+              disabled={busy || unlearnedCount === 0}
+              onClick={() => { closeDetail(); setView('draw'); }}
+            >
+              <Icon name="cards" size={14} />
+              Bắt đầu từ mới
+              {unlearnedCount > 0 && <span className="vocab-draw-badge">{Math.min(5, unlearnedCount)}</span>}
+            </button>
+          </>
+        )}
+        <div className="catalog-level-switch" role="group" aria-label="Chọn cấp độ Bunpro">
+          {['N5', 'N4'].map(lv => (
+            <button key={lv} type="button" className="catalog-level-btn" disabled={busy} aria-pressed={level === lv} onClick={() => setLevel(lv)}>{lv}</button>
+          ))}
+        </div>
       </div>
     </div>
 
     {error && <div className="catalog-error" role="alert">{error}<button className="text-button" onClick={() => { setError(''); if (selectedId) loadDetail(selectedId); else load(); }}>Thử tải lại</button></div>}
     {notice && <p className="catalog-notice" role="status">{notice}</p>}
 
-    {view === 'progress' ? <BunproProgressImport onChanged={load} /> : view === 'review' ? (grammar
-      ? <BunproProgressReview kind={kind} base={base} level={level} onChanged={load} />
-      : <VocabClozeReview key={level} level={level} onChanged={recordReview} />) : <>
+    <div key={effectiveView} className="view-stage">
+    {effectiveView === 'progress' ? (
+      <Suspense fallback={<ViewFallback />}>
+        <BunproProgressImport onChanged={load} />
+      </Suspense>
+    ) : !grammar && effectiveView === 'draw' ? (
+      <Suspense fallback={<ViewFallback />}>
+        <VocabNewWordDraw
+          key={level}
+          level={level}
+          entries={entries}
+          filters={filters}
+          onConfirmed={handleDrawConfirmed}
+          onGoReview={() => { load(); setView('review'); }}
+          onGoCatalog={() => { load(); setView('catalog'); }}
+        />
+      </Suspense>
+    ) : !grammar && effectiveView === 'review' ? (
+        <>
+          <div className="review-mode-bar">
+            <div className="review-mode-switch" role="group" aria-label="Chế độ ôn từ vựng">
+              <button
+                type="button"
+                data-testid="review-mode-cloze"
+                aria-pressed={vocabReviewMode === 'cloze'}
+                onClick={() => setVocabReviewMode('cloze')}
+              >
+                Điền từ theo câu
+              </button>
+              <button
+                type="button"
+                data-testid="review-mode-anki"
+                aria-pressed={vocabReviewMode === 'anki'}
+                onClick={() => setVocabReviewMode('anki')}
+              >
+                Thẻ lật Anki
+              </button>
+            </div>
+            <span className="review-mode-meta">Dùng chung tiến độ SRS · {due} đến hạn</span>
+          </div>
+          <div key={vocabReviewMode} className="view-stage">
+            <Suspense fallback={<ViewFallback />}>
+              {vocabReviewMode === 'anki'
+                ? <VocabAnkiReview key={level} level={level} onChanged={recordReview} />
+                : <VocabClozeReview key={level} level={level} dueEntries={dueEntries} onChanged={recordReview} />}
+            </Suspense>
+          </div>
+        </>) : <>
 
       {/* Architectural Keisen SRS Ledger Strip */}
       <div className="vocab-ledger">
@@ -170,10 +378,9 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
         <div className="vocab-ledger-grid">
           <div className="vocab-ledger-due">
             <div className="vocab-due-metric">
-              <span className="vocab-due-num">{due}</span>
-              <span className="vocab-due-label">đến hạn<br />hôm nay</span>
+              <span className="vocab-due-num">{grammar ? activatedCount : due}</span>
+              <span className="vocab-due-label">{grammar ? <>đã kích<br />hoạt</> : <>đến hạn<br />hôm nay</>}</span>
             </div>
-            <button type="button" className="button-primary vocab-ledger-cta" disabled={busy} onClick={() => { closeDetail(); setView('review'); }}>Ôn ngay →</button>
           </div>
 
           <div className="vocab-progress" aria-label="Tiến độ theo mức">
@@ -196,7 +403,7 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
           <div className="vocab-ledger-meta">
             <div>
               <span className="vocab-ledger-ratio">{activatedCount.toLocaleString('vi-VN')} / {totalCount.toLocaleString('vi-VN')}</span>
-              <small> · {entries.reduce((sum, e) => sum + e.exampleCount, 0).toLocaleString('vi-VN')} ví dụ</small>
+              <small> · {totalExamples.toLocaleString('vi-VN')} ví dụ</small>
             </div>
             <div className="vocab-ledger-actions">
               {!grammar && <label className="button-secondary vocab-file">{busy ? 'Đang xử lý…' : 'Nhập JSON nguồn'}<input aria-label="Nhập JSON nguồn" type="file" accept=".json,application/json" disabled={busy} onChange={e => { readCapture(e.target.files?.[0]); e.target.value = ''; }} /></label>}
@@ -248,7 +455,7 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
               </div>
             ))}
           </div>
-          <div className="catalog-pagination"><button type="button" className="button-secondary" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Trước</button><span>Trang {currentPage} / {pages} · {visible.length} {noun}</span><button type="button" className="button-secondary" disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>Sau</button></div>
+          <Pagination page={currentPage} totalPages={pages} summary={`${visible.length} ${noun}`} disabled={busy} onPageChange={setPage} />
         </div>
 
         {selectedId && <div ref={panel} className="vocab-detail-host">{detailLoading ? <aside className="catalog-detail vocab-detail"><button type="button" className="text-button" onClick={closeDetail}>Đóng</button><div className="catalog-loading" role="status">Đang tải chi tiết…</div></aside> : detail ? <Detail key={`${detail.id}-${detail.revision}`} entry={detail} busy={busy} onClose={closeDetail} onAssign={assign} onLearn={learn} onSave={save} onConjugation={onConjugation} /> : <aside className="catalog-detail vocab-detail"><p>Chưa tải được chi tiết.</p><button type="button" className="button-secondary" onClick={() => loadDetail(selectedId)}>Thử lại</button><button type="button" className="text-button" onClick={closeDetail}>Đóng</button></aside>}</div>}
@@ -266,5 +473,6 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
         </div>
       )}
     </>}
+    </div>
   </section>;
 }

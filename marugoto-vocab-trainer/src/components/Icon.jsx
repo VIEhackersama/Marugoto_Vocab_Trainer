@@ -33,6 +33,14 @@ const paths = {
   ),
   check: <path d="m5 12 4 4L19 6" />,
   arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
+  arrowLeft: <path d="M20 12H4m6-6-6 6 6 6" />,
+  upload: <path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" />,
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
   book: (
     <>
       <path d="M12 5v15M12 5C8 2 3 3 3 3v15s5-1 9 2c4-3 9-2 9-2V3s-5-1-9 2Z" />
@@ -45,6 +53,12 @@ const paths = {
     </>
   ),
   moon: <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />,
+  cards: (
+    <>
+      <rect x="8.5" y="3.5" width="11" height="15" rx="2" />
+      <path d="M8.5 6.5 5 7.4a2 2 0 0 0-1.4 2.4l2.8 10.6A2 2 0 0 0 8.8 22l6.7-1.8a2 2 0 0 0 1.4-1.7" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 18, ...props }) {

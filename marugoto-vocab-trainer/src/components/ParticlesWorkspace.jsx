@@ -19,6 +19,9 @@ export function ParticlesWorkspace() {
       <span className="eyebrow">Ngữ pháp · Nền tảng A1 → N5</span>
       <h1 id="particles-heading">Trợ từ & đuôi câu</h1>
       <p>Trợ từ cho biết vai trò của từng phần. Đuôi câu cho biết cách nói và ý định của người nói.</p>
+      <span className="jp-hero-kanji jp-motif" aria-hidden="true">
+        助詞<span className="jp-hero-kanji-sub">構文</span>
+      </span>
     </div>
     <nav className="grammar-register particles-sections" aria-label="Loại ngữ pháp">
       <button type="button" aria-pressed={lesson.section === 'particles'} onClick={() => selectLesson(PARTICLE_LESSONS.find(item => item.id === 'wa'))}>Trợ từ</button>
@@ -31,7 +34,7 @@ export function ParticlesWorkspace() {
         </button>)}
       </nav>
       <div className="particles-content">
-        <article className="grammar-surface" aria-labelledby="particle-lesson-heading">
+        <article key={lessonId} className="grammar-surface view-stage" aria-labelledby="particle-lesson-heading">
           <div className="particle-lesson-title"><span lang="ja">{lesson.label}</span><div><small>{lesson.reading}</small><h2 id="particle-lesson-heading">{lesson.title}</h2></div></div>
           <p>{lesson.intro}</p>
           <div className="particle-pattern"><span>Mẫu nền tảng</span><p>{lesson.pattern}</p></div>
@@ -51,11 +54,13 @@ export function ParticlesWorkspace() {
           <nav className="grammar-register comparison-nav" aria-label="Chọn cặp so sánh">
             {COMPARISONS.map(item => <button type="button" lang="ja" key={item.id} aria-pressed={comparisonId === item.id} onClick={() => setComparisonId(item.id)}>{item.label}</button>)}
           </nav>
-          <h3 className="comparison-title">{comparison.title}</h3><p>{comparison.intro}</p>
-          <dl className="grammar-comparisons">{comparison.rows.map(([context, jp, kana, explanation]) => <div key={context}>
-            <dt>{context}</dt><dd><p className="particle-jp" lang="ja">{jp}</p><p className="particle-reading" lang="ja">{kana}</p><p>{explanation}</p></dd>
-          </div>)}</dl>
-          <aside className="grammar-note"><h3>Cách nhớ</h3><p>{comparison.note}</p></aside>
+          <div key={comparisonId} className="view-stage">
+            <h3 className="comparison-title">{comparison.title}</h3><p>{comparison.intro}</p>
+            <dl className="grammar-comparisons">{comparison.rows.map(([context, jp, kana, explanation]) => <div key={context}>
+              <dt>{context}</dt><dd><p className="particle-jp" lang="ja">{jp}</p><p className="particle-reading" lang="ja">{kana}</p><p>{explanation}</p></dd>
+            </div>)}</dl>
+            <aside className="grammar-note"><h3>Cách nhớ</h3><p>{comparison.note}</p></aside>
+          </div>
         </section>
         <p className="grammar-terminology">Trong mục này, “đuôi câu” gồm です / ます, mẫu lời mời, trợ từ cuối câu か / ね / よ / よね và dạng phỏng đoán でしょう / だろう. ごろ là hậu tố thời gian. Chúng thuộc các loại ngữ pháp khác nhau, được nhóm theo cách dùng để dễ đối chiếu.</p>
       </div>

@@ -1,26 +1,39 @@
 .cloze-review {
   position: relative;
-  max-width: 48rem;
-  margin: 2rem auto 3rem;
-  padding: 0 0 1.5rem;
+  width: 100%;
+  max-width: none;
+  margin: 1.15rem 0 2.5rem;
+  padding: 0;
 }
 
-/* Theme-switched minimal 1px sumi-e corner vignettes */
+/* Unified 2-Column Keisen Editorial Study Desk (matches Anki mode exactly) */
+.cloze-desk {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 26%, 370px);
+  min-height: clamp(500px, calc(100dvh - 280px), 720px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+/* Theme-switched minimal 1px sumi-e corner vignette anchored inside the reading sheet */
 .cloze-sumie {
-  position: fixed;
-  right: 1.5rem;
-  bottom: 1.5rem;
-  width: 320px;
-  height: 220px;
+  position: absolute;
+  right: 14px;
+  bottom: 8px;
+  width: 250px;
+  height: 162px;
   pointer-events: none;
   z-index: 0;
 }
 .cloze-sumie-light {
-  opacity: 0.16;
+  opacity: 0.13;
 }
 .cloze-sumie-dark {
   display: none;
-  opacity: 0.22;
+  opacity: 0.18;
 }
 :root[data-theme='sumi'] .cloze-sumie-light {
   display: none;
@@ -29,30 +42,46 @@
   display: block;
 }
 
-/* Stationery Focus Sheet */
+/* Left Column: Stationery Focus Stage */
 .cloze-panel {
   position: relative;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   overflow: hidden;
-  padding: clamp(1.5rem, 4vw, 2.75rem) clamp(1.4rem, 4.5vw, 3.6rem) clamp(1.75rem, 4vw, 2.75rem) clamp(1.4rem, 4vw, 3rem);
+  padding: clamp(1.4rem, 3.2vw, 2.35rem) clamp(1.4rem, 3.8vw, 3.35rem) clamp(1.7rem, 3.2vw, 2.35rem) clamp(1.4rem, 3.2vw, 2.6rem);
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
 }
 .cloze-panel:hover .jp-shiori {
   height: 42px;
 }
 
-.cloze-tategaki {
-  position: absolute;
-  right: 18px;
-  top: 62px;
-  font-size: 11.5px;
-  color: var(--faint);
-  opacity: 0.72;
+.cloze-stage-body {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 46rem;
+  margin: auto;
+}
+.cloze-panel.cloze-session .cloze-stage-body {
+  max-width: 44rem;
 }
 
-/* Razor-thin 2px progress bar flush along top edge */
+.cloze-tategaki {
+  position: absolute;
+  right: 16px;
+  top: 64px;
+  font-size: 11.5px;
+  color: var(--faint);
+  opacity: 0.68;
+}
+
+/* Razor-thin 2px progress bar flush along top edge of the desk */
+.cloze-desk progress,
 .cloze-panel progress {
   position: absolute;
   top: 0;
@@ -62,22 +91,28 @@
   height: 2px;
   margin: 0;
   border: 0;
+  z-index: 3;
   appearance: none;
   -webkit-appearance: none;
   background: var(--line);
 }
+.cloze-desk progress::-webkit-progress-bar,
 .cloze-panel progress::-webkit-progress-bar {
   background: var(--line);
 }
+.cloze-desk progress::-webkit-progress-value,
 .cloze-panel progress::-webkit-progress-value {
   background: var(--brand);
   transition: width 0.25s ease;
 }
+.cloze-desk progress::-moz-progress-bar,
 .cloze-panel progress::-moz-progress-bar {
   background: var(--brand);
 }
 
 .cloze-toolbar {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -85,8 +120,9 @@
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 12px;
-  padding-bottom: 1.25rem;
-  margin-bottom: 1.75rem;
+  padding-bottom: 1.15rem;
+  padding-right: 1.5rem;
+  margin-bottom: 1.65rem;
   border-bottom: 1px solid var(--line);
 }
 .cloze-furi-toggle {
@@ -107,7 +143,7 @@
 
 .cloze-sentence {
   font-family: var(--font-jp);
-  font-size: clamp(1.5rem, 3vw, 2.05rem);
+  font-size: clamp(1.55rem, 3vw, 2.2rem);
   line-height: 2.15;
   overflow-wrap: anywhere;
   color: var(--ink);
@@ -166,10 +202,10 @@
 }
 
 .cloze-translation {
-  font-size: 0.94rem;
+  font-size: 0.96rem;
   line-height: 1.6;
   color: var(--muted);
-  margin: 0.35rem 0 2.15rem;
+  margin: 0.35rem 0 2.1rem;
 }
 
 /* Notebook writing line input */
@@ -217,6 +253,7 @@
   font-size: 12.5px;
   line-height: 1.6;
   color: var(--muted);
+  animation: jpPanelReveal 180ms var(--ease-jp) backwards;
 }
 :root:not([data-motifs='off']) .cloze-hint::before {
   content: '※ ';
@@ -237,6 +274,10 @@
   position: relative;
   border-top: 1px solid var(--line);
   padding-top: 1.4rem;
+  animation: jpPanelReveal 180ms var(--ease-jp) backwards;
+}
+.cloze-prompt-enter {
+  animation: jpViewEnter 160ms var(--ease-jp) backwards;
 }
 .cloze-feedback-main {
   padding-right: 4.5rem;
@@ -269,15 +310,35 @@
   padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
+.cloze-feedback .vocab-examples .vocab-example {
+  padding: 0.7rem 1rem 0.7rem 1.15rem;
+  margin: 0.95rem 0;
+  background: var(--canvas);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.cloze-feedback .vocab-examples .vocab-sentence {
+  font-size: clamp(1.25rem, 1.8vw, 1.44rem);
+  line-height: 2.2;
+}
+.cloze-feedback .vocab-examples .vocab-sentence rt {
+  font-size: 0.55em;
+}
+.cloze-feedback .vocab-examples .vocab-example .catalog-reading {
+  font-size: 0.98rem;
+}
+.cloze-feedback .vocab-examples .vocab-example-body p,
+.cloze-feedback .vocab-examples .vocab-example .vocab-meaning-en {
+  font-size: 1.02rem;
+}
 
 /* Session setup & summary screen */
 .cloze-session h2 {
   margin: 0 0 0.5rem;
-  font-size: 1.35rem;
+  font-size: clamp(1.35rem, 2.2vw, 1.65rem);
   font-weight: 600;
   color: var(--ink);
 }
-.cloze-session > p {
+.cloze-stage-body > p {
   color: var(--muted);
 }
 .cloze-summary {
@@ -285,6 +346,7 @@
   padding: 0;
   margin: 1rem 0 1.25rem;
   border-top: 1px solid var(--line);
+  animation: jpViewEnter var(--dur-med) var(--ease-jp) backwards;
 }
 .cloze-summary li {
   display: flex;
@@ -305,7 +367,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.65rem;
-  margin-bottom: 1rem;
+  margin-bottom: 1.1rem;
 }
 .cloze-round-size input {
   width: 5.5rem;
@@ -318,15 +380,47 @@
   border-radius: var(--radius-sm);
 }
 
-@media (max-width: 850px) {
-  .cloze-sumie {
-    display: none !important;
-  }
-  .cloze-tategaki {
-    display: none;
+.cloze-rules-note {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: auto;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.cloze-rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.cloze-rule-row strong {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+@media (max-width: 960px) {
+  .cloze-desk {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
   }
   .cloze-panel {
-    padding: 1.5rem 1.25rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 850px) {
+  .cloze-sumie,
+  .cloze-tategaki {
+    display: none !important;
+  }
+  .cloze-panel {
+    padding: 1.45rem 1.2rem;
+  }
+  .cloze-toolbar {
+    padding-right: 0;
   }
 }
 

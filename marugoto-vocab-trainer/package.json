@@ -19,7 +19,6 @@
     "collector:verify": "node scripts/bunpro-collector/verify.mjs"
   },
   "dependencies": {
-    "pdfjs-dist": "^6.3.289",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },

@@ -1,4 +1,6 @@
 .grammar-workspace { max-width: 1180px; margin: 0 auto; }
+.grammar-heading { position: relative; overflow: hidden; }
+.grammar-heading > :not(.jp-hero-kanji) { position: relative; z-index: 1; }
 .grammar-heading h1 { margin: 5px 0 8px; font-size: 28px; color: var(--ink); letter-spacing: -0.02em; }
 .grammar-workspace p { line-height: 1.75; color: var(--muted); margin: 8px 0 0; }
 .grammar-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 22px 0 18px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
@@ -59,6 +61,7 @@
 .grammar-pattern-result { font-family: var(--font-jp); font-size: 20px; color: var(--brand); padding-top: 8px; overflow-wrap: anywhere; }
 .grammar-patterns p { font-size: 13px; }
 .grammar-next { padding-top: 18px; margin-top: 18px; border-top: 1px solid var(--line); }
+.grammar-next[open] > :not(summary) { animation: jpPanelReveal 170ms var(--ease-jp) backwards; }
 .grammar-next p { font-size: 13px; }
 .particles-workspace { max-width: 1240px; }
 .particles-sections { margin: 22px 0 18px; }

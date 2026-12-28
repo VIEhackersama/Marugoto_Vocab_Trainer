@@ -1,7 +1,12 @@
 import { SRS_STAGES, stageLabel, progressLabel } from '../bunproProgress.js';
-import React, { useState } from 'react';
-import { ContentEditor } from './BunproContentEditor.jsx';
+import React, { Suspense, lazy, useState } from 'react';
 import { toKanjiLesson } from './BunproVocabDetail.jsx';
+
+const ContentEditor = lazy(() =>
+  import('./BunproContentEditor.jsx').then((m) => ({
+    default: m.ContentEditor,
+  })),
+);
 
 export function GrammarExamples({ sentences = [] }) {
   return <section className="vocab-examples"><h3>Câu luyện tập · {String(sentences.length).padStart(2, '0')}</h3>{!sentences.length && <p className="catalog-coverage">Chưa có câu luyện tập. Có thể thêm trong Chỉnh sửa.</p>}{sentences.map((s, i) => <article className="vocab-example" key={s.id}><span className="vocab-example-index">{String(i + 1).padStart(2, '0')}</span><div className="vocab-example-body"><span className="eyebrow">{s.status === 'VERIFIED' ? 'Đã kiểm tra' : 'Cần kiểm tra'}</span><p lang="ja" className="vocab-sentence">{s.sentence}</p><p lang="ja" className="catalog-reading">{s.reading}</p><p>{s.translationVi}</p><p className="catalog-coverage">{s.explanationVi}</p></div></article>)}</section>;
@@ -33,6 +38,7 @@ export function BunproGrammarDetail({ entry, busy, onClose, onAssign, onLearn, o
     <div className="jp-tategaki jp-motif detail-tategaki" aria-hidden="true">
       {kanjiLesson ? `文法帳・第${kanjiLesson}課` : '文法帳'}
     </div>
+    <div className="vocab-detail-inner">
     <div className="catalog-detail-top"><span>Lesson {String(entry.lesson).padStart(2, '0')} · {progressLabel(entry)}</span><button className="text-button" disabled={busy} onClick={onClose}>Đóng</button></div>
     <div className="detail-headword">
       <h2 lang="ja">{c.title}</h2>
@@ -40,7 +46,11 @@ export function BunproGrammarDetail({ entry, busy, onClose, onAssign, onLearn, o
     </div>
     <div className="vocab-dict-pos"><span lang="ja">［文法］</span></div>
     <div className="detail-hanko-rule" aria-hidden="true" />
-    {editing ? <ContentEditor entry={entry} busy={busy} onCancel={() => setEditing(false)} onSave={async content => { if (await onSave(entry.id, content)) setEditing(false); }} /> : <>
+    {editing ? (
+      <Suspense fallback={<p className="catalog-loading" role="status">Đang tải trình chỉnh sửa…</p>}>
+        <ContentEditor entry={entry} busy={busy} onCancel={() => setEditing(false)} onSave={async content => { if (await onSave(entry.id, content)) setEditing(false); }} />
+      </Suspense>
+    ) : <>
       <p className="vocab-meaning-vi">{c.meaningVi || 'Chưa có nghĩa Việt'}</p><p lang="en" className="vocab-meaning-en">{c.meaningEn}</p>
       <h3>Cấu trúc</h3><p className="grammar-structure" lang="ja">{c.structure || 'Chưa có cấu trúc'}</p><h3>Cách dùng{!c.explanationVi && c.grammarSource?.explanationEn ? ' · bản gốc tiếng Anh' : ''}</h3><p className="grammar-explanation" lang={c.explanationVi ? 'vi' : 'en'}>{c.explanationVi || c.grammarSource?.explanationEn || 'Chưa có giải thích'}</p>
       <p className="catalog-coverage">{c.status === 'VERIFIED' ? 'Nội dung đã kiểm tra' : 'Cần kiểm tra nội dung trước khi học'}{entry.dueAt && ` · Hạn ôn: ${new Date(entry.dueAt).toLocaleString('vi-VN')}`}</p>
@@ -49,5 +59,6 @@ export function BunproGrammarDetail({ entry, busy, onClose, onAssign, onLearn, o
       <GrammarSourceExamples source={c.grammarSource} />
       <GrammarExamples sentences={c.sentences} /><a href={entry.sourceUrl} target="_blank" rel="noreferrer">Xem nguồn Bunpro ↗</a>
     </>}
+    </div>
   </aside>;
 }
