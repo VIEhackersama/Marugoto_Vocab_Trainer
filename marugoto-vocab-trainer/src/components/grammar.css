@@ -1,5 +1,5 @@
 .grammar-workspace { max-width: 1180px; margin: 0 auto; }
-.grammar-heading { position: relative; overflow: hidden; }
+.grammar-heading { position: relative; }
 .grammar-heading > :not(.jp-hero-kanji) { position: relative; z-index: 1; }
 .grammar-heading h1 { margin: 5px 0 8px; font-size: 28px; color: var(--ink); letter-spacing: -0.02em; }
 .grammar-workspace p { line-height: 1.75; color: var(--muted); margin: 8px 0 0; }

@@ -7,6 +7,7 @@ import { SRS_STAGES, stageLabel, progressLabel } from '../bunproProgress.js';
 import { Icon } from './Icon.jsx';
 import { Pagination } from './Pagination.jsx';
 import { REVIEW_MODE_KEY, normalizeReviewMode } from '../vocabAnki.js';
+import { BACKEND_RECOVERED_EVENT } from '../utils/backendStatus.js';
 
 const BunproProgressImport = lazy(() =>
   import('./BunproProgressImport.jsx').then((m) => ({
@@ -88,6 +89,7 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
   const alive = useRef(false), listVersion = useRef(0), detailVersion = useRef(0), actionLock = useRef(false);
   const opener = useRef(null), panel = useRef(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; listVersion.current++; detailVersion.current++; }; }, []);
+  const recoveryStateRef = useRef({ error: '', entriesLength: 0, loading: true, selectedId: null, load: null, loadDetail: null });
   async function load() {
     const version = ++listVersion.current;
     setLoading(true);
@@ -107,6 +109,19 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
     finally { if (alive.current && version === detailVersion.current) setDetailLoading(false); }
   }
   useEffect(() => { load(); setChecked(new Set()); setSelectedId(null); setDetail(null); setPage(1); setFilters(f => ({ ...f, lesson: 'all' })); }, [level]);
+  recoveryStateRef.current = { error, entriesLength: entries.length, loading, selectedId, load, loadDetail };
+  useEffect(() => {
+    const onRecovered = () => {
+      const state = recoveryStateRef.current;
+      if (state.error || (state.entriesLength === 0 && !state.loading)) {
+        setError('');
+        state.load?.();
+        if (state.selectedId) state.loadDetail?.(state.selectedId);
+      }
+    };
+    window.addEventListener(BACKEND_RECOVERED_EVENT, onRecovered);
+    return () => window.removeEventListener(BACKEND_RECOVERED_EVENT, onRecovered);
+  }, []);
   useEffect(() => { if (selectedId) loadDetail(selectedId); else { detailVersion.current++; setDetail(null); setDetailLoading(false); } }, [selectedId]);
   useEffect(() => setPage(1), [filters]);
   useEffect(() => {
@@ -193,10 +208,10 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
   const filter = (field, value) => setFilters(f => ({ ...f, [field]: value }));
   const toggle = id => setChecked(old => { const next = new Set(old); next.has(id) ? next.delete(id) : next.add(id); return next; });
   return <section className="catalog-workspace vocab-workspace" aria-labelledby="bunpro-catalog-heading">
-    <div className="workspace-heading"><div><span className="eyebrow">{grammar ? 'Kho ngữ pháp Bunpro' : 'Kho từ vựng Bunpro'}</span><h1 id="bunpro-catalog-heading">Bunpro <span className="catalog-level">{level}</span></h1>
+    <div className={`workspace-heading ${!grammar && effectiveView === 'review' ? 'is-compact' : ''}`}><div><span className="eyebrow">{grammar ? 'Kho ngữ pháp Bunpro' : 'Kho từ vựng Bunpro'}</span><h1 id="bunpro-catalog-heading">Bunpro <span className="catalog-level">{level}</span></h1>
       {(grammar || effectiveView !== 'review') && <p>{grammar ? 'Xem cấu trúc, ví dụ và chủ động xếp mức học. Lịch ôn ngữ pháp được lưu riêng.' : effectiveView === 'draw' ? 'Rút lần lượt 5 từ “Chưa học” như thẻ bài Nhật. Chỉ khi xác nhận từng thẻ mới chuyển sang Beginner 1.' : 'Tra nghĩa, xem ví dụ và chủ động xếp mức học. Lịch ôn Bunpro được lưu riêng.'}</p>}</div>
       <span className="jp-hero-kanji jp-motif" aria-hidden="true">
-        {grammar ? '文法' : effectiveView === 'draw' ? '新語' : '語彙'}
+        {grammar ? '文法' : effectiveView === 'draw' ? '新語' : effectiveView === 'review' ? '復習' : '語彙'}
         <span className="jp-hero-kanji-sub">{level === 'N5' ? '初級' : '基礎'}</span>
       </span>
       {(grammar || effectiveView !== 'review') && <div className="catalog-summary"><strong>{totalCount.toLocaleString('vi-VN')}</strong><span>{grammar ? `${noun} · ${activatedCount} đã kích hoạt` : `${noun} · ${due} đến hạn ôn`}</span></div>}</div>

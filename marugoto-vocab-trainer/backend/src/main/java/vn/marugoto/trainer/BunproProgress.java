@@ -95,7 +95,7 @@ final class BunproProgress {
         Instant due=rating==Rating.AGAIN?now.plus(Duration.ofMinutes(10)):card.getDue().isAfter(cap)?cap:card.getDue();
         Integer stageAfter=null;
         if(stageBefore!=null) {
-            stageAfter=rating==Rating.AGAIN?Math.max(0,stageBefore-1):rating==Rating.HARD?stageBefore:Math.min(12,stageBefore+1);
+            stageAfter=rating==Rating.AGAIN?Math.max(0,stageBefore-1):rating==Rating.HARD?stageBefore:Math.min(12,stageBefore+(rating==Rating.EASY?2:1));
             tier=BunproStages.tier(stageAfter);
             due=rating==Rating.AGAIN?now.plusSeconds(600):BunproStages.due(jdbc,json,prefix.equals("bunpro_vocab")?"VOCAB":"GRAMMAR",stageAfter,now);
         }

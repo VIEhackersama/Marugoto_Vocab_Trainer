@@ -59,7 +59,7 @@ test('describeAnkiRatings matches BunproProgress stage rules across boundaries',
       ['AGAIN', '10 phút', 'Beginner 0'],
       ['HARD', '10 phút', 'Beginner 0'],
       ['GOOD', '4 giờ', 'Beginner 1'],
-      ['EASY', '4 giờ', 'Beginner 1'],
+      ['EASY', '8 giờ', 'Beginner 2'],
     ]
   );
 
@@ -70,7 +70,7 @@ test('describeAnkiRatings matches BunproProgress stage rules across boundaries',
       ['AGAIN', '10 phút', 'Beginner 0'],
       ['HARD', '4 giờ', 'Beginner 1'],
       ['GOOD', '8 giờ', 'Beginner 2'],
-      ['EASY', '8 giờ', 'Beginner 2'],
+      ['EASY', '1 ngày', 'Beginner 3'],
     ]
   );
 
@@ -81,7 +81,18 @@ test('describeAnkiRatings matches BunproProgress stage rules across boundaries',
       ['AGAIN', '10 phút', 'Adept 1'],
       ['HARD', '4 ngày', 'Adept 2'],
       ['GOOD', '8 ngày', 'Adept 3'],
-      ['EASY', '8 ngày', 'Adept 3'],
+      ['EASY', '14 ngày', 'Seasoned 1'],
+    ]
+  );
+
+  const s10 = describeAnkiRatings({ stage: 10 }, SAMPLE_INTERVALS);
+  assert.deepEqual(
+    s10.map((r) => [r.rating, r.hint, r.stageText]),
+    [
+      ['AGAIN', '10 phút', 'Seasoned 3'],
+      ['HARD', '4 tháng', 'Expert 1'],
+      ['GOOD', '8 tháng', 'Expert 2'],
+      ['EASY', 'Master', 'Master'],
     ]
   );
 

@@ -1,11 +1,33 @@
 /**
  * HTTP API client for Marugoto Vocab Trainer backend.
  */
+import { BACKEND_OFFLINE_EVENT } from '../utils/backendStatus.js';
+
+function notifyBackendOffline() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BACKEND_OFFLINE_EVENT));
+  }
+}
+
 export async function api(path, options = {}) {
-  const response = await fetch(path, options);
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch {
+    notifyBackendOffline();
+    throw new Error('Máy chủ backend đang ngoại tuyến hoặc đang khởi động lại.');
+  }
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
-    throw Object.assign(new Error(result.error || `Lỗi máy chủ (${response.status}).`), { status: response.status });
+    if (result.backendOffline === true) {
+      notifyBackendOffline();
+    }
+    const message =
+      result.error ||
+      (result.backendOffline
+        ? 'Máy chủ backend đang ngoại tuyến hoặc đang khởi động lại.'
+        : `Lỗi máy chủ (${response.status}).`);
+    throw Object.assign(new Error(message), { status: response.status });
   }
   if (response.status === 204) return null;
   return response.json();

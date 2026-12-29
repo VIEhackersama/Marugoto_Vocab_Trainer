@@ -34,10 +34,18 @@ export function BunproGrammarDetail({ entry, busy, onClose, onAssign, onLearn, o
   const ready = c.status === 'VERIFIED' && c.meaningVi?.trim() && c.structure?.trim() && c.explanationVi?.trim();
   const kanjiLesson = toKanjiLesson(entry.lesson);
   return <aside className="catalog-detail vocab-detail" aria-label={`Chi tiết ${c.title}`}>
-    <div className="jp-shiori jp-motif" aria-hidden="true" />
-    <div className="jp-tategaki jp-motif detail-tategaki" aria-hidden="true">
-      {kanjiLesson ? `文法帳・第${kanjiLesson}課` : '文法帳'}
+    <div className="jp-wagara-strip jp-motif detail-wagara" aria-hidden="true" />
+    <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
+    <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
+    <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
+    <span className="jp-tonbo br jp-motif" aria-hidden="true" />
+    <div className="detail-spine jp-motif" aria-hidden="true">
+      <div className="jp-tategaki detail-tategaki">
+        {kanjiLesson ? `文法帳・第${kanjiLesson}課` : '文法帳'}
+      </div>
     </div>
+    <div className="jp-shiori jp-motif" aria-hidden="true" />
+    <span className="detail-kanji-watermark jp-motif" aria-hidden="true" lang="ja">文</span>
     <div className="vocab-detail-inner">
     <div className="catalog-detail-top"><span>Lesson {String(entry.lesson).padStart(2, '0')} · {progressLabel(entry)}</span><button className="text-button" disabled={busy} onClick={onClose}>Đóng</button></div>
     <div className="detail-headword">
@@ -53,9 +61,11 @@ export function BunproGrammarDetail({ entry, busy, onClose, onAssign, onLearn, o
     ) : <>
       <p className="vocab-meaning-vi">{c.meaningVi || 'Chưa có nghĩa Việt'}</p><p lang="en" className="vocab-meaning-en">{c.meaningEn}</p>
       <h3>Cấu trúc</h3><p className="grammar-structure" lang="ja">{c.structure || 'Chưa có cấu trúc'}</p><h3>Cách dùng{!c.explanationVi && c.grammarSource?.explanationEn ? ' · bản gốc tiếng Anh' : ''}</h3><p className="grammar-explanation" lang={c.explanationVi ? 'vi' : 'en'}>{c.explanationVi || c.grammarSource?.explanationEn || 'Chưa có giải thích'}</p>
-      <p className="catalog-coverage">{c.status === 'VERIFIED' ? 'Nội dung đã kiểm tra' : 'Cần kiểm tra nội dung trước khi học'}{entry.dueAt && ` · Hạn ôn: ${new Date(entry.dueAt).toLocaleString('vi-VN')}`}</p>
-      <div className="vocab-tier-control"><label>Mức học<select value={tier} disabled={busy} onChange={e => setTier(e.target.value)}>{SRS_STAGES.map(t => <option key={t} value={t}>{stageLabel(t)}</option>)}</select></label><button className="button-secondary" disabled={busy} onClick={() => onAssign([entry.id], tier)}>Gán mức</button></div>
-      <div className="inline-actions catalog-detail-actions"><button className="button-secondary" disabled={busy} onClick={() => setEditing(true)}>Chỉnh sửa</button>{!entry.tier && <button className="button-primary" disabled={busy || !ready} onClick={() => onLearn(entry.id)}>Chọn học mẫu này</button>}</div>
+      {c.status !== 'VERIFIED' && <p className="catalog-coverage">Cần kiểm tra nội dung trước khi học</p>}
+      <div className="detail-srs-box">
+        <div className="vocab-tier-control"><label>Mức học<select value={tier} disabled={busy} onChange={e => setTier(e.target.value)}>{SRS_STAGES.map(t => <option key={t} value={t}>{stageLabel(t)}</option>)}</select></label><button className="button-secondary" disabled={busy} onClick={() => onAssign([entry.id], tier)}>Gán mức</button></div>
+        <div className="inline-actions catalog-detail-actions"><button className="button-secondary" disabled={busy} onClick={() => setEditing(true)}>Chỉnh sửa</button>{!entry.tier && <button className="button-primary" disabled={busy || !ready} onClick={() => onLearn(entry.id)}>Chọn học mẫu này</button>}</div>
+      </div>
       <GrammarSourceExamples source={c.grammarSource} />
       <GrammarExamples sentences={c.sentences} /><a href={entry.sourceUrl} target="_blank" rel="noreferrer">Xem nguồn Bunpro ↗</a>
     </>}

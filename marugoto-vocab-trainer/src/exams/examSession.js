@@ -1,3 +1,5 @@
+import { BACKEND_OFFLINE_EVENT } from '../utils/backendStatus.js';
+
 export const EXAM_FONTS = {
   'MS Mincho': '"MS Mincho", "Noto Serif JP", serif',
   'Yu Mincho': '"Yu Mincho", "Noto Serif JP", serif',
@@ -25,18 +27,37 @@ export function remainingTime(deadline, now) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+function notifyBackendOffline() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BACKEND_OFFLINE_EVENT));
+  }
+}
+
 export async function examRequest(path, body, method = 'POST') {
   let response;
   for (let retry = 0; retry <= 15; retry++) {
-    response = await fetch(path, body === undefined ? undefined : {
-      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    });
+    try {
+      response = await fetch(path, body === undefined ? undefined : {
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+    } catch {
+      notifyBackendOffline();
+      throw new Error('Máy chủ backend đang ngoại tuyến hoặc đang khởi động lại.');
+    }
     if (body !== undefined || response.status !== 503 || !response.headers.has('Retry-After') || retry === 15) break;
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(data.error || `Lỗi máy chủ (${response.status}).`);
+    if (data.backendOffline === true) {
+      notifyBackendOffline();
+    }
+    const error = new Error(
+      data.error ||
+        (data.backendOffline
+          ? 'Máy chủ backend đang ngoại tuyến hoặc đang khởi động lại.'
+          : `Lỗi máy chủ (${response.status}).`),
+    );
     error.status = response.status; throw error;
   }
   return data;

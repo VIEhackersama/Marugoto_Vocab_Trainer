@@ -91,7 +91,7 @@ export function describeAnkiRatings(card, intervalSeconds) {
         ? Math.max(0, card.stage - 1)
         : item.rating === 'HARD'
           ? card.stage
-          : Math.min(12, card.stage + 1);
+          : Math.min(12, card.stage + (item.rating === 'EASY' ? 2 : 1));
     return {
       ...item,
       hint: item.rating === 'AGAIN' ? '10 phút' : stageHint(nextStage, intervalSeconds),

@@ -45,6 +45,132 @@ function Open-AppBrowser {
     if (!$NoBrowser) { Start-Process 'http://localhost:5173' }
 }
 
+function Get-EpochMs([DateTime]$dt = (Get-Date)) {
+    return [DateTimeOffset]::new($dt).ToUnixTimeMilliseconds()
+}
+
+function Get-BackoffSeconds([int]$attempt) {
+    if ($attempt -le 1) { return 2 }
+    if ($attempt -eq 2) { return 4 }
+    if ($attempt -eq 3) { return 8 }
+    if ($attempt -eq 4) { return 15 }
+    return 30
+}
+
+function Get-BackendLogTail([int]$maxLines = 8, [int]$maxChars = 1400) {
+    $logPath = Join-Path $ROOT 'logs\backend.log'
+    if (!(Test-Path $logPath)) { return '' }
+
+    $stream = $null
+    $reader = $null
+    $content = ''
+    try {
+        $stream = [System.IO.File]::Open($logPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8, $true)
+        $content = $reader.ReadToEnd()
+    } catch {
+        return ''
+    } finally {
+        if ($reader) { $reader.Dispose() }
+        elseif ($stream) { $stream.Dispose() }
+    }
+
+    if (!$content) { return '' }
+    $lines = @($content -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+    if ($lines.Count -eq 0) { return '' }
+
+    $windowStart = [Math]::Max(0, $lines.Count - 40)
+    $recent = @($lines[$windowStart..($lines.Count - 1)])
+    $errorIndices = @()
+    for ($i = 0; $i -lt $recent.Count; $i++) {
+        if ($recent[$i] -match '(ERROR|Exception|Caused by|FAILED|BUILD FAILURE|FATAL|APPLICATION FAILED)') {
+            $errorIndices += $i
+        }
+    }
+
+    if ($errorIndices.Count -gt 0) {
+        $firstErr = $errorIndices[0]
+        $selected = @($recent[$firstErr..($recent.Count - 1)])
+        if ($selected.Count -gt $maxLines) {
+            $selected = @($selected[0..($maxLines - 1)])
+        }
+    } else {
+        $start = [Math]::Max(0, $lines.Count - $maxLines)
+        $selected = @($lines[$start..($lines.Count - 1)])
+    }
+
+    $joined = $selected -join "`n"
+    if ($joined.Length -gt $maxChars) {
+        $joined = $joined.Substring($joined.Length - $maxChars)
+    }
+    return $joined
+}
+
+function Test-BackendHealth {
+    try {
+        Invoke-RestMethod -Uri 'http://127.0.0.1:8080/api/lifecycle/status' -TimeoutSec 2 -ErrorAction Stop | Out-Null
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Get-ViteSupervisorState([switch]$ConsumeRestart, [switch]$AsObserver) {
+    $uri = 'http://localhost:5173/__app/supervisor/state'
+    if (!$AsObserver) {
+        $uri += '?role=supervisor'
+        if ($ConsumeRestart) {
+            $uri += '&consumeRestart=1'
+        }
+    }
+    try {
+        return Invoke-RestMethod -Uri $uri -TimeoutSec 2 -ErrorAction Stop
+    } catch {
+        return $null
+    }
+}
+
+function Send-SupervisorStatus($state, $reason, $restartCount, $nextRetryAtMs, $lastErrorAtMs, $logTail) {
+    $payload = @{
+        state = [string]$state
+        reason = if ($null -eq $reason) { '' } else { [string]$reason }
+        restartCount = [int]$restartCount
+        nextRetryAt = $nextRetryAtMs
+        lastErrorAt = $lastErrorAtMs
+        logTail = if ($null -eq $logTail) { '' } else { [string]$logTail }
+    }
+    $json = $payload | ConvertTo-Json -Compress
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+    try {
+        Invoke-RestMethod -Uri 'http://localhost:5173/__app/supervisor/status' -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 2 -ErrorAction Stop | Out-Null
+    } catch {}
+}
+
+function Start-BackendProcess {
+    return Start-HiddenCommand 'mvnw.cmd spring-boot:run' (Join-Path $ROOT 'backend') 'backend.log'
+}
+
+function Should-KeepAlive($viteState, $firstConnectionDeadline) {
+    if ($viteState.allTabsClosed) { return $false }
+    if (!$viteState.hasConnected -and (Get-Date) -gt $firstConnectionDeadline) { return $false }
+    return $true
+}
+
+function Should-RestartBackendNow($viteState) {
+    if ($null -eq $viteState) { return $true }
+    if ($viteState.activeTabs -gt 0) { return $true }
+    if (!$viteState.hasConnected) { return $true }
+    return $false
+}
+
+function Get-ProcessExitCode($process) {
+    if (!$process) { return '?' }
+    try {
+        if ($process.HasExited) { return $process.ExitCode }
+    } catch {}
+    return '?'
+}
+
 # 1. Kiểm tra môi trường (Java 24 & Node.js/npm)
 $javaCmd = Get-Command java -ErrorAction SilentlyContinue
 if (!$javaCmd) {
@@ -59,21 +185,28 @@ if (!$npmCmd) {
 }
 
 # 2. Kiểm tra nếu ứng dụng đã đang chạy sẵn
-$backendUp = $false
-try {
-    $res = Invoke-WebRequest -Uri 'http://127.0.0.1:8080/api/decks' -TimeoutSec 1 -UseBasicParsing -ErrorAction Stop
-    $backendUp = $true
-} catch {}
+$backendUp = Test-BackendHealth
 
 $frontendUp = $false
 try {
-    $res = Invoke-WebRequest -Uri 'http://localhost:5173' -TimeoutSec 1 -UseBasicParsing -ErrorAction Stop
+    Invoke-WebRequest -Uri 'http://localhost:5173' -TimeoutSec 1 -UseBasicParsing -ErrorAction Stop | Out-Null
     $frontendUp = $true
 } catch {}
 
 if ($backendUp -and $frontendUp) {
     Open-AppBrowser
     exit 0
+}
+
+if ($frontendUp -and !$backendUp) {
+    $existingState = Get-ViteSupervisorState -AsObserver
+    if ($existingState -and $existingState.managedBySupervisor) {
+        try {
+            Invoke-RestMethod -Uri 'http://localhost:5173/__app/supervisor/restart' -Method Post -TimeoutSec 2 -ErrorAction Stop | Out-Null
+        } catch {}
+        Open-AppBrowser
+        exit 0
+    }
 }
 
 # 3. Cài đặt node_modules nếu chưa có
@@ -86,33 +219,7 @@ if (!(Test-Path (Join-Path $ROOT "node_modules"))) {
     }
 }
 
-# 4. Khởi động Spring Boot Backend chạy nền (hoàn toàn ẩn cửa sổ)
-$backendProc = $null
-if (!$backendUp) {
-    $backendProc = Start-HiddenCommand 'mvnw.cmd spring-boot:run' (Join-Path $ROOT 'backend') 'backend.log'
-}
-
-# Đợi Backend sẵn sàng phản hồi (tối đa 120s)
-$deadline = (Get-Date).AddMinutes(2)
-$backendReady = $false
-while ((Get-Date) -lt $deadline) {
-    if ($backendProc -and $backendProc.HasExited) { break }
-    try {
-        $res = Invoke-WebRequest -Uri 'http://127.0.0.1:8080/api/decks' -TimeoutSec 2 -UseBasicParsing -ErrorAction Stop
-        $backendReady = $true
-        break
-    } catch {
-        Start-Sleep -Seconds 1
-    }
-}
-
-if (!$backendReady) {
-    Stop-OwnedProcessTree $backendProc
-    Show-StartupError "Backend không khởi động được.`nXem logs/backend.log."
-    exit 1
-}
-
-# 5. Khởi động Vite Frontend dev server chạy nền (ẩn cửa sổ)
+# 4. Khởi động Vite Frontend dev server trước để hiển thị trạng thái backend trên UI
 $frontendProc = $null
 if (!$frontendUp) {
     $frontendProc = Start-HiddenCommand 'npm run dev' $ROOT 'frontend.log'
@@ -123,47 +230,189 @@ $deadlineVite = (Get-Date).AddSeconds(30)
 $frontendReady = $false
 while ((Get-Date) -lt $deadlineVite) {
     if ($frontendProc -and $frontendProc.HasExited) { break }
-    try {
-        $res = Invoke-WebRequest -Uri 'http://localhost:5173' -TimeoutSec 1 -UseBasicParsing -ErrorAction Stop
+    $probe = Get-ViteSupervisorState -AsObserver
+    if ($null -ne $probe) {
         $frontendReady = $true
         break
-    } catch {
-        Start-Sleep -Milliseconds 500
     }
+    Start-Sleep -Milliseconds 500
 }
 
 if (!$frontendReady) {
     Stop-OwnedProcessTree $frontendProc
-    Stop-OwnedProcessTree $backendProc
     Show-StartupError "Frontend không khởi động được.`nXem logs/frontend.log."
     exit 1
 }
 
-# 6. Tự động bật tab trình duyệt mặc định
+# 5. Khởi động Spring Boot Backend chạy nền (hoàn toàn ẩn cửa sổ, không hiện pop-up lỗi)
+$backendProc = $null
+$backendState = 'healthy'
+$backendHealthySince = $null
+$backendStartDeadline = $null
+$restartCount = 0
+$nextRetryAt = Get-Date
+$lastReason = ''
+$lastErrorAt = $null
+$lastLogTail = ''
+
+if (!$backendUp) {
+    $backendProc = Start-BackendProcess
+    $backendState = 'starting'
+    $backendStartDeadline = (Get-Date).AddMinutes(2)
+    Send-SupervisorStatus 'starting' 'Đang khởi động máy chủ backend...' 0 $null $null ''
+
+    $initialWait = (Get-Date).AddSeconds(12)
+    while ((Get-Date) -lt $initialWait) {
+        if ($backendProc -and $backendProc.HasExited) {
+            $lastLogTail = Get-BackendLogTail
+            $exitCode = Get-ProcessExitCode $backendProc
+            $backendProc = $null
+            $restartCount = 1
+            $delay = Get-BackoffSeconds 1
+            $nextRetryAt = (Get-Date).AddSeconds($delay)
+            $lastReason = "Backend không khởi động được (mã thoát $exitCode)."
+            $lastErrorAt = Get-EpochMs
+            $backendState = 'backoff'
+            Send-SupervisorStatus 'backoff' $lastReason $restartCount (Get-EpochMs $nextRetryAt) $lastErrorAt $lastLogTail
+            break
+        }
+        if (Test-BackendHealth) {
+            $backendState = 'healthy'
+            $backendHealthySince = Get-Date
+            Send-SupervisorStatus 'healthy' '' 0 $null $null ''
+            break
+        }
+        Start-Sleep -Milliseconds 500
+    }
+} else {
+    $backendState = 'healthy'
+    $backendHealthySince = Get-Date
+    Send-SupervisorStatus 'healthy' '' 0 $null $null ''
+}
+
+# 6. Tự động bật tab trình duyệt mặc định (ngay cả khi backend đang khởi động hoặc lỗi)
 Open-AppBrowser
 
 # 7. Vòng lặp giám sát (Supervisor loop):
-# Backend chỉ tắt khi tab cuối gửi close; mất heartbeat không chứng minh tab đã đóng.
-# Supervisor sẽ lập tức dọn sạch process frontend và kết thúc.
+# - Giữ frontend sống và tự khởi động lại backend với backoff chừng nào còn tab mở.
+# - Chỉ tắt cả hai khi tab cuối đã đóng hết thời gian chờ 15s (reload grace period).
 $firstConnectionDeadline = (Get-Date).AddMinutes(5)
 $consecutiveStatusFailures = 0
+$consecutiveViteFailures = 0
+
 while ($true) {
-    Start-Sleep -Seconds 2
-    if ($backendProc -and $backendProc.HasExited) { break }
+    $sleepSeconds = if ($backendState -eq 'healthy') { 2 } else { 1 }
+    Start-Sleep -Seconds $sleepSeconds
+
     if ($frontendProc -and $frontendProc.HasExited) {
         Show-StartupError "Frontend đã dừng ngoài dự kiến.`nXem logs/frontend.log rồi mở lại start-app.vbs."
         break
     }
-    try {
-        $status = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/api/lifecycle/status' -TimeoutSec 2 -ErrorAction Stop
-        $consecutiveStatusFailures = 0
-        if (!$status.hasConnected -and (Get-Date) -gt $firstConnectionDeadline) { break }
-    } catch {
-        $consecutiveStatusFailures++
-        # A slow API or resume from sleep must not terminate healthy processes.
-        if ($consecutiveStatusFailures -ge 5) {
-            Show-StartupError "Backend không phản hồi sau 5 lần kiểm tra.`nXem logs/backend.log rồi mở lại start-app.vbs."
-            break
+
+    $viteState = Get-ViteSupervisorState -ConsumeRestart
+    if ($null -eq $viteState) {
+        $consecutiveViteFailures++
+        if ($consecutiveViteFailures -ge 10) { break }
+        continue
+    }
+    $consecutiveViteFailures = 0
+
+    if (!(Should-KeepAlive $viteState $firstConnectionDeadline)) {
+        break
+    }
+
+    if ($viteState.restartRequested) {
+        if ($backendState -eq 'backoff') {
+            $nextRetryAt = Get-Date
+        } elseif ($backendState -eq 'starting' -or $consecutiveStatusFailures -gt 0) {
+            $lastLogTail = Get-BackendLogTail
+            Stop-OwnedProcessTree $backendProc
+            $backendProc = $null
+            $consecutiveStatusFailures = 0
+            $restartCount++
+            $lastReason = 'Khởi động lại theo yêu cầu từ giao diện.'
+            $backendState = 'backoff'
+            $nextRetryAt = Get-Date
+        }
+    }
+
+    if ($backendState -eq 'healthy') {
+        if ($backendProc -and $backendProc.HasExited) {
+            $lastLogTail = Get-BackendLogTail
+            $exitCode = Get-ProcessExitCode $backendProc
+            $backendProc = $null
+            $consecutiveStatusFailures = 0
+            $restartCount++
+            $delay = Get-BackoffSeconds $restartCount
+            $nextRetryAt = (Get-Date).AddSeconds($delay)
+            $lastReason = "Backend đã dừng ngoài dự kiến (mã thoát $exitCode)."
+            $lastErrorAt = Get-EpochMs
+            $backendState = 'backoff'
+            Send-SupervisorStatus 'backoff' $lastReason $restartCount (Get-EpochMs $nextRetryAt) $lastErrorAt $lastLogTail
+        } elseif (Test-BackendHealth) {
+            if ($consecutiveStatusFailures -gt 0) {
+                $consecutiveStatusFailures = 0
+                Send-SupervisorStatus 'healthy' '' $restartCount $null $null ''
+            }
+            if ($restartCount -gt 0 -and $backendHealthySince -and ((Get-Date) - $backendHealthySince).TotalSeconds -ge 30) {
+                $restartCount = 0
+                Send-SupervisorStatus 'healthy' '' 0 $null $null ''
+            }
+        } else {
+            $consecutiveStatusFailures++
+            if ($consecutiveStatusFailures -ge 3 -and $consecutiveStatusFailures -lt 5) {
+                Send-SupervisorStatus 'checking' "Backend tạm thời không phản hồi (lần $consecutiveStatusFailures/5)..." $restartCount $null (Get-EpochMs) $lastLogTail
+            }
+            if ($consecutiveStatusFailures -ge 5) {
+                $lastLogTail = Get-BackendLogTail
+                Stop-OwnedProcessTree $backendProc
+                $backendProc = $null
+                $consecutiveStatusFailures = 0
+                $restartCount++
+                $delay = Get-BackoffSeconds $restartCount
+                $nextRetryAt = (Get-Date).AddSeconds($delay)
+                $lastReason = 'Backend không phản hồi sau 5 lần kiểm tra.'
+                $lastErrorAt = Get-EpochMs
+                $backendState = 'backoff'
+                Send-SupervisorStatus 'backoff' $lastReason $restartCount (Get-EpochMs $nextRetryAt) $lastErrorAt $lastLogTail
+            }
+        }
+    } elseif ($backendState -eq 'backoff') {
+        if ((Get-Date) -ge $nextRetryAt -and (Should-RestartBackendNow $viteState)) {
+            $backendProc = Start-BackendProcess
+            $backendState = 'starting'
+            $backendStartDeadline = (Get-Date).AddMinutes(2)
+            Send-SupervisorStatus 'restarting' $lastReason $restartCount $null $lastErrorAt $lastLogTail
+        }
+    } elseif ($backendState -eq 'starting') {
+        if ($backendProc -and $backendProc.HasExited) {
+            $lastLogTail = Get-BackendLogTail
+            $exitCode = Get-ProcessExitCode $backendProc
+            $backendProc = $null
+            $restartCount++
+            $delay = Get-BackoffSeconds $restartCount
+            $nextRetryAt = (Get-Date).AddSeconds($delay)
+            $lastReason = "Khởi động backend thất bại (mã thoát $exitCode)."
+            $lastErrorAt = Get-EpochMs
+            $backendState = 'backoff'
+            Send-SupervisorStatus 'backoff' $lastReason $restartCount (Get-EpochMs $nextRetryAt) $lastErrorAt $lastLogTail
+        } elseif (Test-BackendHealth) {
+            $backendState = 'healthy'
+            $backendHealthySince = Get-Date
+            $consecutiveStatusFailures = 0
+            $lastReason = ''
+            Send-SupervisorStatus 'healthy' '' $restartCount $null $null ''
+        } elseif ((Get-Date) -gt $backendStartDeadline) {
+            $lastLogTail = Get-BackendLogTail
+            Stop-OwnedProcessTree $backendProc
+            $backendProc = $null
+            $restartCount++
+            $delay = Get-BackoffSeconds $restartCount
+            $nextRetryAt = (Get-Date).AddSeconds($delay)
+            $lastReason = 'Backend khởi động quá thời gian chờ (120 giây).'
+            $lastErrorAt = Get-EpochMs
+            $backendState = 'backoff'
+            Send-SupervisorStatus 'backoff' $lastReason $restartCount (Get-EpochMs $nextRetryAt) $lastErrorAt $lastLogTail
         }
     }
 }

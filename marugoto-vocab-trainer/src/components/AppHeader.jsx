@@ -6,6 +6,7 @@ export function AppHeader({
   onNavigate,
   theme = 'washi',
   onToggleTheme,
+  backendHeaderStatus,
 }) {
   return (
     <header className="app-header">
@@ -46,7 +47,14 @@ export function AppHeader({
           ))}
         </nav>
         <div className="header-meta">
-          <span className="local-indicator">Cục bộ</span>
+          <span
+            className={`local-indicator${backendHeaderStatus?.tone && backendHeaderStatus.tone !== 'ok' ? ` is-${backendHeaderStatus.tone}` : ''}`}
+          >
+            {backendHeaderStatus?.tone && backendHeaderStatus.tone !== 'ok' && (
+              <span className="local-indicator-dot" aria-hidden="true" />
+            )}
+            {backendHeaderStatus?.label || 'Cục bộ'}
+          </span>
           {onToggleTheme && (
             <button
               type="button"

@@ -82,6 +82,17 @@ class BunproExactProgressIntegrationTest {
         apply(preview(row(w,1,now)));
         var again=progress.review(w.id(),new VocabReviewRequest("again","AGAIN","JP_TO_VI",vocab.detail(w.id()).revision()));
         assertEquals(0,again.stage()); assertEquals(now.plusSeconds(600),again.dueAt());
+        for(int stage:List.of(0,1,5,10,11)) {
+            apply(preview(row(w,stage,now)));
+            var before=vocab.detail(w.id());
+            var easy=progress.review(w.id(),new VocabReviewRequest("easy-"+stage,"EASY","JP_TO_VI",before.revision()));
+            int expected=Math.min(12,stage+2);
+            assertEquals(expected,easy.stage()); assertEquals(BunproStages.tier(expected),easy.tier());
+            if(expected<12) assertEquals(now.plusSeconds(imports.intervals("VOCAB").seconds().get(expected-1)),easy.dueAt());
+            else assertNull(easy.dueAt());
+            assertEquals(stage,jdbc.queryForObject("SELECT stage_before FROM bunpro_vocab_review_logs WHERE id=?",Integer.class,"easy-"+stage));
+            assertEquals(expected,jdbc.queryForObject("SELECT stage_after FROM bunpro_vocab_review_logs WHERE id=?",Integer.class,"easy-"+stage));
+        }
     }
     @Test void beginnerZeroPreservesWebDueAndRoundTripsBackupForBothKinds() {
         var w=word(0); var g=pattern();

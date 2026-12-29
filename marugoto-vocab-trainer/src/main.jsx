@@ -1,12 +1,20 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { getBackupExportUrl, importBackupFile } from './api/client.js';
 import { AppHeader } from './components/AppHeader.jsx';
+import { BackendStatusBanner } from './components/BackendStatusBanner.jsx';
 import { DialogFrame } from './components/DialogFrame.jsx';
 import { Icon } from './components/Icon.jsx';
 import { BunproWorkspace } from './components/BunproWorkspace.jsx';
+import {
+  BACKEND_OFFLINE_EVENT,
+  BACKEND_RECOVERED_EVENT,
+  deriveBackendUiStatus,
+} from './utils/backendStatus.js';
 import './styles.css';
 import './workspace.css';
+
+const UNHEALTHY_PHASES = new Set(['starting', 'checking', 'restarting', 'backoff', 'error', 'offline']);
 
 const GrammarLearningWorkspace = lazy(() =>
   import('./components/GrammarLearningWorkspace.jsx').then((m) => ({
@@ -63,6 +71,20 @@ function App() {
   const [backupLoading, setBackupLoading] = useState(false);
   const [confirmation, setConfirmation] = useState(null);
 
+  // Backend supervisor & lifecycle status state
+  const [supervisorState, setSupervisorState] = useState(null);
+  const [directHeartbeatFailures, setDirectHeartbeatFailures] = useState(0);
+  const [recoveredUntil, setRecoveredUntil] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [restartingNow, setRestartingNow] = useState(false);
+
+  const serverOffsetRef = useRef(0);
+  const latestSupStateRef = useRef(null);
+  const directFailuresRef = useRef(0);
+  const prevPhaseRef = useRef('healthy');
+  const pollRef = useRef(null);
+  const restartTimerRef = useRef(null);
+
   useEffect(() => {
     if (theme === 'sumi') document.documentElement.dataset.theme = 'sumi';
     else delete document.documentElement.dataset.theme;
@@ -77,41 +99,179 @@ function App() {
     try { localStorage.setItem('marugoto_nihon_motifs', nihonMotifs ? 'on' : 'off'); } catch {}
   }, [nihonMotifs]);
 
-  // Lifecycle heartbeat & automatic shutdown on tab close
+  // Lifecycle heartbeat, supervisor status polling, and automatic shutdown on tab close
   useEffect(() => {
     // Duplicated browser tabs copy sessionStorage; each page needs its own ID.
     const tabId = 'tab_' + crypto.randomUUID();
+    const encodedTabId = encodeURIComponent(tabId);
+    let cancelled = false;
+    let inFlight = false;
+    let repollQueued = false;
+    let timerId = null;
 
-    const sendHeartbeat = () => {
-      fetch(`/api/lifecycle/heartbeat?tabId=${encodeURIComponent(tabId)}`, { method: 'POST' }).catch(() => {});
+    const scheduleNext = (delayMs) => {
+      if (cancelled) return;
+      window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        void pollOnce();
+      }, delayMs);
     };
 
-    sendHeartbeat();
-    const interval = window.setInterval(sendHeartbeat, 3000);
+    const pollOnce = async () => {
+      if (cancelled) return;
+      if (inFlight) {
+        repollQueued = true;
+        return;
+      }
+      inFlight = true;
+      let nextDelay = 3000;
+
+      try {
+        const [supResult, apiResult] = await Promise.allSettled([
+          fetch(`/__app/lifecycle/heartbeat?tabId=${encodedTabId}`, {
+            method: 'POST',
+            cache: 'no-store',
+          }).then((res) => (res.ok ? res.json() : null)),
+          fetch(`/api/lifecycle/heartbeat?tabId=${encodedTabId}`, {
+            method: 'POST',
+            cache: 'no-store',
+          }),
+        ]);
+
+        if (cancelled) return;
+
+        if (supResult.status === 'fulfilled' && supResult.value) {
+          if (Number.isFinite(supResult.value.serverTime)) {
+            serverOffsetRef.current = supResult.value.serverTime - Date.now();
+          }
+          latestSupStateRef.current = supResult.value;
+          setSupervisorState(supResult.value);
+        }
+
+        const apiOk = apiResult.status === 'fulfilled' && Boolean(apiResult.value?.ok);
+        if (apiOk) {
+          directFailuresRef.current = 0;
+          setDirectHeartbeatFailures(0);
+        } else {
+          directFailuresRef.current += 1;
+          setDirectHeartbeatFailures(directFailuresRef.current);
+        }
+
+        const adjustedNow = Date.now() + serverOffsetRef.current;
+        setNowMs(adjustedNow);
+
+        const derived = deriveBackendUiStatus({
+          supervisorState: latestSupStateRef.current,
+          directHeartbeatFailures: directFailuresRef.current,
+          nowMs: adjustedNow,
+          recoveredUntil: 0,
+        });
+
+        const wasUnhealthy = UNHEALTHY_PHASES.has(prevPhaseRef.current);
+        const isHealthyNow = derived.phase === 'healthy';
+        if (wasUnhealthy && isHealthyNow) {
+          if (!apiOk) {
+            fetch(`/api/lifecycle/heartbeat?tabId=${encodedTabId}`, {
+              method: 'POST',
+              cache: 'no-store',
+            }).catch(() => {});
+          }
+          setRecoveredUntil(adjustedNow + 4000);
+          window.dispatchEvent(new CustomEvent(BACKEND_RECOVERED_EVENT));
+        }
+
+        prevPhaseRef.current = derived.phase;
+        nextDelay = isHealthyNow && directFailuresRef.current === 0 ? 3000 : 1000;
+      } finally {
+        inFlight = false;
+        if (!cancelled) {
+          if (repollQueued) {
+            repollQueued = false;
+            scheduleNext(0);
+          } else {
+            scheduleNext(nextDelay);
+          }
+        }
+      }
+    };
+
+    const triggerImmediatePoll = () => {
+      if (cancelled) return;
+      window.clearTimeout(timerId);
+      void pollOnce();
+    };
+
+    pollRef.current = triggerImmediatePoll;
+    void pollOnce();
 
     const handleTabClose = (event) => {
       if (event.persisted) return; // A page in the back/forward cache is still open.
-      const url = `/api/lifecycle/close?tabId=${encodeURIComponent(tabId)}`;
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon(url);
-      } else {
-        fetch(url, { method: 'POST', keepalive: true }).catch(() => {});
+      const urls = [
+        `/__app/lifecycle/close?tabId=${encodedTabId}`,
+        `/api/lifecycle/close?tabId=${encodedTabId}`,
+      ];
+      for (const url of urls) {
+        if (navigator.sendBeacon) {
+          navigator.sendBeacon(url);
+        } else {
+          fetch(url, { method: 'POST', keepalive: true }).catch(() => {});
+        }
       }
     };
 
     window.addEventListener('pagehide', handleTabClose);
-    window.addEventListener('pageshow', sendHeartbeat);
-    window.addEventListener('focus', sendHeartbeat);
-    document.addEventListener('visibilitychange', sendHeartbeat);
+    window.addEventListener('pageshow', triggerImmediatePoll);
+    window.addEventListener('focus', triggerImmediatePoll);
+    window.addEventListener(BACKEND_OFFLINE_EVENT, triggerImmediatePoll);
+    document.addEventListener('visibilitychange', triggerImmediatePoll);
 
     return () => {
-      window.clearInterval(interval);
+      cancelled = true;
+      pollRef.current = null;
+      window.clearTimeout(timerId);
+      window.clearTimeout(restartTimerRef.current);
       window.removeEventListener('pagehide', handleTabClose);
-      window.removeEventListener('pageshow', sendHeartbeat);
-      window.removeEventListener('focus', sendHeartbeat);
-      document.removeEventListener('visibilitychange', sendHeartbeat);
+      window.removeEventListener('pageshow', triggerImmediatePoll);
+      window.removeEventListener('focus', triggerImmediatePoll);
+      window.removeEventListener(BACKEND_OFFLINE_EVENT, triggerImmediatePoll);
+      document.removeEventListener('visibilitychange', triggerImmediatePoll);
     };
   }, []);
+
+  useEffect(() => {
+    if (!recoveredUntil) return;
+    const delay = Math.max(0, recoveredUntil - (Date.now() + serverOffsetRef.current)) + 50;
+    const id = window.setTimeout(() => {
+      setNowMs(Date.now() + serverOffsetRef.current);
+    }, delay);
+    return () => window.clearTimeout(id);
+  }, [recoveredUntil]);
+
+  async function handleRestartNow() {
+    setRestartingNow(true);
+    try {
+      await fetch('/__app/supervisor/restart', { method: 'POST', cache: 'no-store' });
+    } catch {}
+    pollRef.current?.();
+    window.clearTimeout(restartTimerRef.current);
+    restartTimerRef.current = window.setTimeout(() => setRestartingNow(false), 600);
+  }
+
+  function handleRetryConnect() {
+    pollRef.current?.();
+  }
+
+  function handleReloadData() {
+    window.dispatchEvent(new CustomEvent(BACKEND_RECOVERED_EVENT));
+    setRecoveredUntil(0);
+  }
+
+  const backendStatus = deriveBackendUiStatus({
+    supervisorState,
+    directHeartbeatFailures,
+    nowMs,
+    recoveredUntil,
+  });
 
   function askConfirmation(description, confirmLabel = 'Xác nhận', title = 'Xác nhận thao tác') {
     return new Promise((resolve) => setConfirmation({ description, confirmLabel, title, resolve }));
@@ -139,6 +299,18 @@ function App() {
           onNavigate={setTab}
           theme={theme}
           onToggleTheme={() => setTheme((t) => (t === 'sumi' ? 'washi' : 'sumi'))}
+          backendHeaderStatus={{
+            label: backendStatus.headerLabel,
+            tone: backendStatus.headerTone,
+          }}
+        />
+        <BackendStatusBanner
+          status={backendStatus}
+          restartingNow={restartingNow}
+          onRestartNow={handleRestartNow}
+          onRetryConnect={handleRetryConnect}
+          onReloadData={handleReloadData}
+          onDismissRecovered={() => setRecoveredUntil(0)}
         />
       </div>
 

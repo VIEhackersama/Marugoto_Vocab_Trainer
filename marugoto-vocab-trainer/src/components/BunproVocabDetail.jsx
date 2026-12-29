@@ -1,6 +1,20 @@
 import { SRS_STAGES, stageLabel, progressLabel } from '../bunproProgress.js';
 import React, { useState } from 'react';
-import { POS_LABELS, sourceLabel } from '../bunproVocab.js';
+import { POS_LABELS } from '../bunproVocab.js';
+import { Icon } from './Icon.jsx';
+
+function speakWord(text) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'ja-JP';
+    utterance.rate = 0.9;
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    // Ignore browser speech synthesis failures cleanly.
+  }
+}
 
 const KANJI_DIGITS = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 export function toKanjiLesson(lesson) {
@@ -100,16 +114,34 @@ export function BunproVocabDetail({ entry, busy, onClose, onAssign, onLearn, onS
   const group = (entry.partsOfSpeech || []).find(t => ['ICHIDAN', 'GODAN', 'SURU', 'KURU', 'I_ADJECTIVE', 'NA_ADJECTIVE'].includes(t));
   const kanjiLesson = toKanjiLesson(entry.lesson);
   const shortPos = (entry.partsOfSpeech || []).map(t => POS_DICT_SHORT[t] || null).filter(Boolean);
+  const watermarkGlyph = Array.from(c.title || '語')[0];
   return <aside className="catalog-detail vocab-detail" aria-label="Chi tiết từ đã chọn">
-    <div className="jp-shiori jp-motif" aria-hidden="true" />
-    <div className="jp-tategaki jp-motif detail-tategaki" aria-hidden="true">
-      {kanjiLesson ? `語彙帳・第${kanjiLesson}課` : '語彙帳'}
+    <div className="jp-wagara-strip jp-motif detail-wagara" aria-hidden="true" />
+    <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
+    <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
+    <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
+    <span className="jp-tonbo br jp-motif" aria-hidden="true" />
+    <div className="detail-spine jp-motif" aria-hidden="true">
+      <div className="jp-tategaki detail-tategaki">
+        {kanjiLesson ? `語彙帳・第${kanjiLesson}課` : '語彙帳'}
+      </div>
     </div>
+    <div className="jp-shiori jp-motif" aria-hidden="true" />
+    <span className="detail-kanji-watermark jp-motif" aria-hidden="true" lang="ja">{watermarkGlyph}</span>
     <div className="vocab-detail-inner">
     <div className="catalog-detail-top"><span>Lesson {String(entry.lesson).padStart(2, '0')} · {progressLabel(entry)}</span><button disabled={busy} className="text-button" onClick={onClose}>Đóng</button></div>
     <div className="detail-headword">
       <h2 lang="ja">{c.title}</h2>
       <p lang="ja" className="catalog-reading">{c.reading}</p>
+      <button
+        type="button"
+        className="detail-audio-btn"
+        aria-label="Nghe phát âm"
+        title="Nghe phát âm"
+        onClick={() => speakWord(c.reading || c.title)}
+      >
+        <Icon name="audio" size={15} />
+      </button>
     </div>
     {(shortPos.length > 0 || (entry.partsOfSpeech || []).length > 0) && (
       <div className="vocab-dict-pos">
@@ -120,11 +152,11 @@ export function BunproVocabDetail({ entry, busy, onClose, onAssign, onLearn, onS
     <div className="detail-hanko-rule" aria-hidden="true" />
     <h3>Nghĩa tiếng Việt</h3><p className="vocab-meaning-vi">{c.meaningVi || 'Chưa có bản dịch.'}</p>
     <h3>Nghĩa tiếng Anh</h3><p lang="en" className="vocab-meaning-en">{c.meaningEn}</p>
-    <p className="catalog-coverage">{sourceLabel(entry.completeness)} · {entry.exampleCount} ví dụ</p>
-    {entry.dueAt && <p className="catalog-coverage">Ôn tiếp: {new Date(entry.dueAt).toLocaleString('vi-VN')} · {entry.reviewCount} lượt ôn</p>}
     {!editing && <>
-      <div className="vocab-tier-control"><label>Mức học<select value={tier} onChange={e => setTier(e.target.value)}>{SRS_STAGES.map(t => <option key={t} value={t}>{stageLabel(t)}</option>)}</select></label><button className="button-secondary" disabled={busy} onClick={() => onAssign([entry.id], tier)}>Gán mức</button></div>
-      <div className="inline-actions catalog-detail-actions"><button className="button-primary" disabled={busy || c.status !== 'VERIFIED' || Boolean(entry.tier)} onClick={() => onLearn(entry.id)}>{entry.tier ? 'Đã kích hoạt lịch Bunpro' : 'Chọn học từ này'}</button><button disabled={busy} className="button-secondary" onClick={() => setEditing(true)}>Chỉnh sửa</button>{group && onConjugation && <button className="text-button" onClick={() => onConjugation(({ ICHIDAN: 'ichidan', GODAN: 'godan', SURU: 'irregular', KURU: 'irregular', I_ADJECTIVE: 'i-adj', NA_ADJECTIVE: 'na-adj' })[group])}>Tra bảng chia từ</button>}</div>
+      <div className="detail-srs-box">
+        <div className="vocab-tier-control"><label>Mức học<select value={tier} onChange={e => setTier(e.target.value)}>{SRS_STAGES.map(t => <option key={t} value={t}>{stageLabel(t)}</option>)}</select></label><button className="button-secondary" disabled={busy} onClick={() => onAssign([entry.id], tier)}>Gán mức</button></div>
+        <div className="inline-actions catalog-detail-actions"><button className="button-primary" disabled={busy || c.status !== 'VERIFIED' || Boolean(entry.tier)} onClick={() => onLearn(entry.id)}>{entry.tier ? 'Đã kích hoạt lịch Bunpro' : 'Chọn học từ này'}</button><button disabled={busy} className="button-secondary" onClick={() => setEditing(true)}>Chỉnh sửa</button>{group && onConjugation && <button className="text-button" onClick={() => onConjugation(({ ICHIDAN: 'ichidan', GODAN: 'godan', SURU: 'irregular', KURU: 'irregular', I_ADJECTIVE: 'i-adj', NA_ADJECTIVE: 'na-adj' })[group])}>Tra bảng chia từ</button>}</div>
+      </div>
       {!!data?.unknownLabels?.length && <p className="catalog-coverage">Nhãn cần phân loại: {data.unknownLabels.join(', ')}</p>}
       {!!data?.senses?.length && <section className="vocab-definitions"><h3>Định nghĩa</h3>{data.senses.map((sense, i) => <article key={sense.id}><VocabTags tags={sense.partsOfSpeech} /><p lang="en"><strong>{i + 1}.</strong> {sense.meaning}</p>{sense.notes && <small>{sense.notes}</small>}</article>)}</section>}
       {data?.notes && <details className="vocab-source-notes"><summary>Ghi chú / định nghĩa nguồn đầy đủ</summary><p>{data.notes}</p></details>}

@@ -420,20 +420,18 @@
   color: var(--faint);
 }
 
-/* Unified 2-Pane Split Spread */
+/* Separated 2-Pane Split Spread */
 .catalog-layout {
   display: grid;
   gap: 0;
   align-items: start;
 }
 .catalog-layout.has-detail {
-  grid-template-columns: minmax(0, 1.08fr) minmax(22rem, 1fr);
+  grid-template-columns: minmax(0, 1.04fr) minmax(24rem, 0.96fr);
+  gap: 1.75rem;
 }
 .catalog-list-pane {
   min-width: 0;
-}
-.catalog-layout.has-detail .catalog-list-pane {
-  border-right: 1px solid var(--line);
 }
 .catalog-list {
   border-top: 0;
@@ -598,14 +596,16 @@
   font-size: 11.5px;
 }
 
-/* Detail Reading Sheet (Shiori + Tategaki + Dictionary Brackets) */
+/* Detail Reading Sheet (Washi Goichō — Spine + Shiori + Tonbo + Watermark) */
 .vocab-detail-host {
   position: sticky;
-  top: 0;
+  top: 14px;
   min-width: 0;
   animation: jpSheetIn var(--dur-med) var(--ease-jp) backwards;
 }
 .vocab-detail-inner {
+  position: relative;
+  z-index: 1;
   animation: jpViewEnter 160ms var(--ease-jp) backwards;
 }
 .catalog-detail details[open] > :not(summary) {
@@ -613,23 +613,73 @@
 }
 .catalog-detail {
   position: relative;
-  padding: 2rem 3.2rem 2.5rem 2.4rem;
+  padding: 1.9rem 3.85rem 2.4rem 2.2rem;
   background: var(--surface);
-  border: 0;
-  border-radius: 0;
-  max-height: calc(100dvh - 20px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 28px rgba(20, 26, 23, 0.06);
+  max-height: calc(100dvh - 28px);
   overflow-y: auto;
+}
+:root[data-theme='sumi'] .catalog-detail {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+}
+:root[data-motifs='off'] .catalog-detail {
+  padding-right: 2.2rem;
+}
+.detail-wagara {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  border-bottom: 1px solid var(--line);
+  z-index: 1;
+}
+.detail-spine {
+  position: absolute;
+  top: 5px;
+  right: 0;
+  bottom: 0;
+  width: 42px;
+  border-left: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--canvas) 0%, transparent 45%);
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  z-index: 0;
+}
+.catalog-detail .jp-shiori {
+  top: 5px;
+  right: 14px;
+  z-index: 2;
 }
 .catalog-detail:hover .jp-shiori {
   height: 42px;
 }
 .detail-tategaki {
-  position: absolute;
-  right: 12px;
-  top: 64px;
+  position: static;
+  margin-top: 56px;
   font-size: 11.5px;
   color: var(--faint);
-  opacity: 0.7;
+  opacity: 0.78;
+}
+.detail-kanji-watermark {
+  position: absolute;
+  top: 30px;
+  right: 54px;
+  font-family: var(--font-jp-serif);
+  font-size: 5.5rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+  opacity: 0.036;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+}
+:root[data-theme='sumi'] .detail-kanji-watermark {
+  opacity: 0.045;
 }
 .catalog-detail-top {
   display: flex;
@@ -639,21 +689,21 @@
   color: var(--faint);
   font-family: var(--font-mono);
   font-size: 11.5px;
-  padding-right: 1rem;
-  margin-bottom: 1.4rem;
+  padding-right: 0.25rem;
+  margin-bottom: 1.35rem;
 }
 .detail-headword {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 0.35rem 0.9rem;
+  gap: 0.4rem 0.85rem;
 }
 .catalog-detail h2,
 .vocab-detail h2 {
-  font-family: var(--font-jp);
-  font-size: clamp(2rem, 3.2vw, 2.85rem);
-  font-weight: 500;
-  line-height: 1.1;
+  font-family: var(--font-jp-serif);
+  font-size: clamp(2.1rem, 3.2vw, 2.8rem);
+  font-weight: 700;
+  line-height: 1.12;
   letter-spacing: -0.02em;
   color: var(--ink);
   margin: 0;
@@ -661,11 +711,31 @@
 .catalog-detail .catalog-reading {
   color: var(--muted);
   font-family: var(--font-jp);
-  font-size: 0.95rem;
+  font-size: 0.98rem;
   margin: 0;
+  align-self: baseline;
+}
+.detail-audio-btn {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.detail-audio-btn:hover {
+  background: var(--row-hover);
+  border-color: var(--brand);
+  color: var(--brand);
 }
 .vocab-dict-pos {
-  margin-top: 0.6rem;
+  margin-top: 0.65rem;
   font-family: var(--font-jp);
   font-size: 12px;
   color: var(--brand);
@@ -676,10 +746,26 @@
   gap: 0.35rem;
 }
 .detail-hanko-rule {
-  width: 28px;
+  width: 32px;
   height: 2px;
   background: var(--hanko);
-  margin: 1.35rem 0;
+  margin: 1.25rem 0;
+}
+.detail-srs-box {
+  margin: 1.2rem 0 1.4rem;
+  padding: 0.85rem 1rem;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.detail-srs-box .vocab-tier-control {
+  margin-top: 0;
+}
+.detail-srs-box .catalog-detail-actions {
+  margin-top: 0.85rem;
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 .catalog-detail h3 {
   margin: 1.3rem 0 0.45rem;
@@ -1231,9 +1317,7 @@
 @media (max-width: 850px) {
   .catalog-layout.has-detail {
     grid-template-columns: 1fr;
-  }
-  .catalog-layout.has-detail .catalog-list-pane {
-    border-right: 0;
+    gap: 0;
   }
   .vocab-detail-host {
     position: fixed;
@@ -1246,11 +1330,16 @@
   .vocab-detail-host .catalog-detail {
     min-height: 100dvh;
     max-height: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
     padding: 1.25rem 1.25rem 2.5rem;
   }
   .vocab-detail-host .catalog-detail-top {
     padding-right: 2.25rem;
   }
+  .detail-spine,
+  .detail-kanji-watermark,
   .detail-tategaki {
     display: none;
   }

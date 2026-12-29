@@ -8,6 +8,7 @@ import {
   summarizeHistoryMetrics,
 } from '../exams/examUi.js';
 import { Icon } from './Icon.jsx';
+import { BACKEND_RECOVERED_EVENT } from '../utils/backendStatus.js';
 import './exams.css';
 
 const TYPE_LABEL = { single_choice: 'Trắc nghiệm', fill_blank: 'Điền từ', essay: 'Tự luận' };
@@ -165,6 +166,24 @@ export function ExamWorkspace({ active }) {
       }
     });
   }, [active]);
+  const recoveryStateRef = useRef({ active, view, error, examsLength: exams.length, refresh: null });
+  recoveryStateRef.current = {
+    active,
+    view,
+    error,
+    examsLength: exams.length,
+    refresh: () => action(refreshLibrary),
+  };
+  useEffect(() => {
+    const onRecovered = () => {
+      const state = recoveryStateRef.current;
+      if (state.active && state.view === 'library' && (state.error || state.examsLength === 0)) {
+        state.refresh?.();
+      }
+    };
+    window.addEventListener(BACKEND_RECOVERED_EVENT, onRecovered);
+    return () => window.removeEventListener(BACKEND_RECOVERED_EVENT, onRecovered);
+  }, []);
   useEffect(() => {
     const guard = event => { if (session.dirty || session.busy) { event.preventDefault(); event.returnValue = ''; } };
     const flush = () => { if (document.visibilityState === 'hidden' && !composing.current) session.save().catch(() => {}); };
