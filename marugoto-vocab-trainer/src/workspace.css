@@ -769,6 +769,50 @@ kbd {
   color: var(--ink);
   font-size: 12px;
 }
+.settings-main {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.settings-range-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.settings-range-control input[type='range'] {
+  width: 132px;
+  cursor: pointer;
+}
+.settings-range-control output {
+  min-width: 38px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.settings-exam-preview {
+  --font-jp: var(--exam-preview-font);
+  margin: 16px 0 8px;
+  padding: 14px 18px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--brand);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.settings-exam-preview-ja rt {
+  font-size: 0.48em;
+  color: var(--muted);
+}
+.settings-exam-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--faint);
+}
 .settings-data > svg {
   color: var(--brand);
   margin-bottom: 16px;

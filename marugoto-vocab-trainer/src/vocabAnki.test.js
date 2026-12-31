@@ -4,7 +4,11 @@ import {
   normalizeReviewMode,
   normalizeAnkiDirection,
   normalizeRoundLimit,
+  nextRoundStartOnLimitChange,
+  computeRoundProgress,
   formatIntervalSeconds,
+  computeNextAnkiStage,
+  computeNextLegacyTier,
   describeAnkiRatings,
   summarizeQueueTiers,
   computeSessionAccuracy,
@@ -161,4 +165,109 @@ test('normalizeRoundLimit, summarizeQueueTiers, and computeSessionAccuracy handl
     50
   );
   assert.equal(computeSessionAccuracy([{ rating: 'GOOD' }]), 100);
+});
+
+test('nextRoundStartOnLimitChange and computeRoundProgress keep session flowing on mid-round target changes', () => {
+  // User reviewed 23 cards on "All" (roundStart=0) and clicks 20 -> starts fresh 20-card round from card 24
+  const nextStart = nextRoundStartOnLimitChange(23, 0, 20);
+  assert.equal(nextStart, 23);
+  assert.deepEqual(
+    computeRoundProgress({
+      reviewedCount: 23,
+      roundStart: nextStart,
+      roundLimit: 20,
+      queueLength: 202,
+      totalInitial: 225,
+    }),
+    { roundCount: 0, roundDone: false, progressMax: 20, progressValue: 0 }
+  );
+
+  // User reviewed 5 cards (below new limit 20) -> keeps current baseline
+  assert.equal(nextRoundStartOnLimitChange(5, 0, 20), 0);
+  assert.deepEqual(
+    computeRoundProgress({
+      reviewedCount: 5,
+      roundStart: 0,
+      roundLimit: 20,
+      queueLength: 50,
+      totalInitial: 55,
+    }),
+    { roundCount: 5, roundDone: false, progressMax: 20, progressValue: 5 }
+  );
+
+  // Reaching the new 20-card goal finishes the round cleanly
+  assert.deepEqual(
+    computeRoundProgress({
+      reviewedCount: 43,
+      roundStart: 23,
+      roundLimit: 20,
+      queueLength: 182,
+      totalInitial: 225,
+    }),
+    { roundCount: 20, roundDone: true, progressMax: 20, progressValue: 20 }
+  );
+
+  // Switching to "All" (0) immediately clears roundDone
+  assert.equal(nextRoundStartOnLimitChange(43, 23, 0), 23);
+  assert.deepEqual(
+    computeRoundProgress({
+      reviewedCount: 43,
+      roundStart: 23,
+      roundLimit: 0,
+      queueLength: 182,
+      totalInitial: 225,
+    }),
+    { roundCount: 20, roundDone: false, progressMax: 225, progressValue: 43 }
+  );
+});
+
+test('computeNextAnkiStage, computeNextLegacyTier, and describeAnkiRatings support re-rating', () => {
+  assert.equal(computeNextAnkiStage(0, 'AGAIN'), 0);
+  assert.equal(computeNextAnkiStage(0, 'HARD'), 0);
+  assert.equal(computeNextAnkiStage(0, 'GOOD'), 1);
+  assert.equal(computeNextAnkiStage(0, 'EASY'), 2);
+  assert.equal(computeNextAnkiStage(1, 'AGAIN'), 0);
+  assert.equal(computeNextAnkiStage(5, 'AGAIN'), 4);
+  assert.equal(computeNextAnkiStage(5, 'HARD'), 5);
+  assert.equal(computeNextAnkiStage(5, 'GOOD'), 6);
+  assert.equal(computeNextAnkiStage(5, 'EASY'), 7);
+  assert.equal(computeNextAnkiStage(11, 'GOOD'), 12);
+  assert.equal(computeNextAnkiStage(11, 'EASY'), 12);
+  assert.equal(computeNextAnkiStage(null, 'GOOD'), null);
+  assert.equal(computeNextAnkiStage(12, 'AGAIN'), null);
+
+  assert.equal(computeNextLegacyTier('BEGINNER', 'AGAIN'), 'BEGINNER');
+  assert.equal(computeNextLegacyTier('BEGINNER', 'GOOD'), 'ADEPT');
+  assert.equal(computeNextLegacyTier('ADEPT', 'AGAIN'), 'BEGINNER');
+  assert.equal(computeNextLegacyTier('ADEPT', 'HARD'), 'ADEPT');
+  assert.equal(computeNextLegacyTier('EXPERT', 'EASY'), 'MASTER');
+  assert.equal(computeNextLegacyTier('MASTER', 'GOOD'), 'MASTER');
+  assert.equal(computeNextLegacyTier(null, 'GOOD'), 'ADEPT');
+
+  const rerateS5 = describeAnkiRatings({ stage: 5 }, SAMPLE_INTERVALS, { isRerate: true });
+  assert.deepEqual(
+    rerateS5.map((r) => [r.rating, r.hint, r.stageText]),
+    [
+      ['AGAIN', '2 ngày', 'Adept 1'],
+      ['HARD', '4 ngày', 'Adept 2'],
+      ['GOOD', '8 ngày', 'Adept 3'],
+      ['EASY', '14 ngày', 'Seasoned 1'],
+    ]
+  );
+
+  const rerateS1 = describeAnkiRatings({ stage: 1 }, SAMPLE_INTERVALS, { isRerate: true });
+  assert.equal(rerateS1[0].hint, '10 phút');
+  assert.equal(rerateS1[0].stageText, 'Beginner 0');
+
+  const rerateS0 = describeAnkiRatings({ stage: 0 }, SAMPLE_INTERVALS, { isRerate: true });
+  assert.equal(rerateS0[0].hint, '10 phút');
+  assert.equal(rerateS0[0].stageText, 'Beginner 0');
+
+  const rerateS11 = describeAnkiRatings({ stage: 11 }, SAMPLE_INTERVALS, { isRerate: true });
+  assert.equal(rerateS11[0].hint, '4 tháng');
+  assert.equal(rerateS11[2].hint, 'Master');
+
+  const rerateNull = describeAnkiRatings({ stage: null }, SAMPLE_INTERVALS, { isRerate: true });
+  assert.equal(rerateNull[0].stageText, null);
+  assert.equal(rerateNull[0].hint, '10 phút');
 });

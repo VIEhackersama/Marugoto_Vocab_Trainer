@@ -86,7 +86,7 @@ class ExamIntegrationTest {
         for (var kind : cases) {
             var doc = sample(); var section = (ObjectNode) doc.path("sections").get(0); var q = (ObjectNode) section.path("questions").get(0); var fill = (ObjectNode) section.path("questions").get(1);
             switch (kind) {
-                case "version" -> doc.put("schemaVersion", 2);
+                case "version" -> doc.put("schemaVersion", 3);
                 case "duplicateQuestion" -> fill.put("id", "q1");
                 case "duplicateSection" -> ((ObjectNode) doc.path("sections").get(1)).put("id", "grammar");
                 case "option" -> q.put("correctOptionId", "missing");
@@ -289,6 +289,112 @@ class ExamIntegrationTest {
             assertNull(after.get("remaining_ms")); assertNull(after.get("paused_at")); assertNull(after.get("current_question_id"));
             local.update("UPDATE exam_attempts SET status='PAUSED',deadline_at=NULL,remaining_ms=50000,paused_at=10001");
             assertTrue(local.queryForList("PRAGMA foreign_key_check").isEmpty());
+        }
+    }
+
+    ObjectNode sampleV2() throws Exception {
+        return (ObjectNode) json.readTree(Files.readString(Path.of("../public/exams/library/jlpt-n5-sample-v2.json")));
+    }
+
+    @Test void v2SupportsAllMediaKindsUnderlineStarTokensAndCategoryScoresWithBunproDiagnosis() throws Exception {
+        var doc = sampleV2();
+        // Attach a valid image media block on q01 so all four media kinds are exercised.
+        var tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        var q1 = (ObjectNode) doc.path("sections").get(0).path("questions").get(0);
+        q1.set("media", json.readTree("{\"kind\":\"image\",\"src\":\"" + tinyPng + "\",\"alt\":\"pixel\"}"));
+        var q6 = (ObjectNode) doc.path("sections").get(1).path("questions").get(0);
+        q6.set("prompt", json.readTree("[{\"text\":\"ここ\",\"bold\":true},{\"text\":\"で\"},{\"text\":\"本\",\"reading\":\"ほん\",\"underline\":true}]"));
+
+        var imported = exams.importExam(doc);
+        assertEquals(2, imported.path("schemaVersion").asInt());
+        assertEquals("N5", imported.path("level").asText());
+        assertEquals("jlpt_mock", imported.path("examKind").asText());
+        assertTrue(imported.path("hasMedia").asBoolean());
+        assertEquals(doc, exams.export(id(imported)));
+
+        var attempt = exams.start(id(imported), json.readTree("{\"feedbackMode\":\"on_submit\"}"));
+        var unsubmittedJson = mvc.perform(get("/api/exam-attempts/" + id(attempt)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(unsubmittedJson.contains("\"targets\""), "Targets must be redacted before grading");
+        assertFalse(unsubmittedJson.contains("\"difficulty\""), "Difficulty must be redacted before grading");
+        assertTrue(unsubmittedJson.contains("\"star_order\""), "star_order mondai stays visible for scratchpad UX");
+
+        // Submit answering q01 wrong (a instead of b), q02 right (d), q08 wrong (a instead of d).
+        var submitted = exams.submit(id(attempt), input(attempt, "{\"q01\":\"a\",\"q02\":\"d\",\"q08\":\"a\"}"));
+        assertEquals("SUBMITTED", submitted.path("status").asText());
+        var categories = submitted.path("metrics").path("categories");
+        assertEquals(2, categories.size());
+        assertEquals("moji_goi", categories.get(0).path("id").asText());
+        assertEquals("bunpo_dokkai", categories.get(1).path("id").asText());
+
+        var weakTargets = submitted.path("diagnosis").path("weakTargets");
+        assertTrue(weakTargets.size() >= 2);
+        boolean foundHospital = false;
+        for (var wt : weakTargets) {
+            if ("bunpro-vocab-e1987c1796893edb52c3fa7f".equals(wt.path("entryId").asText())) {
+                foundHospital = true;
+                assertEquals("病院", wt.path("title").asText());
+                assertEquals("VOCAB", wt.path("kind").asText());
+                assertEquals(1, wt.path("questionNumbers").get(0).asInt());
+            }
+        }
+        assertTrue(foundHospital, "Expected Bunpro-enriched weak target for 病院");
+        assertTrue(submitted.path("diagnosis").path("mondaiBreakdown").size() >= 4);
+    }
+
+    @Test void v2RejectsUnsafeSvgExternalImagesPathTraversalAndReadingLeakOnUnderlinedTargets() throws Exception {
+        var cases = List.of("svgScript", "svgOnload", "svgForeignObject", "svgExternalUrl", "svgBadXmlns", "imageTraversal", "imageHttps", "readingOnUnderline", "badTableCols");
+        for (var kind : cases) {
+            var doc = sampleV2();
+            var q1 = (ObjectNode) doc.path("sections").get(0).path("questions").get(0);
+            var q7 = (ObjectNode) doc.path("sections").get(1).path("questions").get(1);
+            var tbl = (ObjectNode) doc.path("sections").get(2).path("media").get(1);
+            switch (kind) {
+                case "svgScript" -> ((ObjectNode) q7.path("media")).put("svg", "<svg viewBox=\"0 0 10 10\"><script>alert(1)</script></svg>");
+                case "svgOnload" -> ((ObjectNode) q7.path("media")).put("svg", "<svg viewBox=\"0 0 10 10\" onload=\"alert(1)\"><rect width=\"5\" height=\"5\"/></svg>");
+                case "svgForeignObject" -> ((ObjectNode) q7.path("media")).put("svg", "<svg viewBox=\"0 0 10 10\"><foreignObject><div>x</div></foreignObject></svg>");
+                case "svgExternalUrl" -> ((ObjectNode) q7.path("media")).put("svg", "<svg viewBox=\"0 0 10 10\"><rect fill=\"url(https://evil.test/x)\" width=\"5\" height=\"5\"/></svg>");
+                case "svgBadXmlns" -> ((ObjectNode) q7.path("media")).put("svg", "<svg xmlns=\"https://evil.test/ns\" viewBox=\"0 0 10 10\"><rect width=\"5\" height=\"5\"/></svg>");
+                case "imageTraversal" -> q1.set("media", json.readTree("{\"kind\":\"image\",\"src\":\"/exams/assets/../../secret.png\",\"alt\":\"bad\"}"));
+                case "imageHttps" -> q1.set("media", json.readTree("{\"kind\":\"image\",\"src\":\"https://evil.example/a.png\",\"alt\":\"bad\"}"));
+                case "readingOnUnderline" -> q1.set("prompt", json.readTree("[{\"text\":\"病院\",\"reading\":\"びょういん\",\"underline\":true}]"));
+                case "badTableCols" -> ((tools.jackson.databind.node.ArrayNode) tbl.path("rows").get(0)).remove(0);
+            }
+            assertThrows(IllegalArgumentException.class, () -> exams.preview(doc), kind);
+        }
+    }
+
+    @Test void autoSyncArchiveConflictAndBackupV6RoundTripPreserveArchivedFlag() throws Exception {
+        var dir = Files.createTempDirectory(Path.of("target"), "exam-lib-sync-");
+        try {
+            Files.writeString(dir.resolve("jlpt-n5-sample-v2.json"), sampleV2().toString());
+            Files.writeString(dir.resolve("broken.json"), "{ invalid json");
+            var synced = new ExamService(jdbc, json, documents, Clock.systemUTC(), dir.toString());
+            var listed = synced.list();
+            assertEquals(1, listed.size());
+            var examId = listed.getFirst().path("id").asText();
+
+            var activeAttempt = synced.start(examId, json.createObjectNode());
+            var conflict = assertThrows(ResponseStatusException.class, () -> synced.archiveExam(examId));
+            assertEquals(409, conflict.getStatusCode().value());
+
+            synced.submit(id(activeAttempt), input(activeAttempt, "{}"));
+            synced.archiveExam(examId);
+            assertTrue(synced.list().isEmpty(), "Archived exam must not reappear on subsequent auto-sync");
+
+            var backup = json.readValue(json.writeValueAsString(backups.exportBackup()), BackupDataDto.class);
+            assertTrue(backup.exams().exams().getFirst().isArchived());
+            jdbc.update("DELETE FROM exam_attempts");
+            jdbc.update("DELETE FROM exams");
+            backups.importBackup(backup);
+            assertTrue(synced.list().isEmpty(), "Backup restore must preserve archived=1");
+
+            // Explicit manual import un-archives the exam.
+            synced.importExam(sampleV2());
+            assertEquals(1, synced.list().size());
+        } finally {
+            try (var s = Files.list(dir)) { for (var p : s.toList()) Files.deleteIfExists(p); }
+            Files.deleteIfExists(dir);
         }
     }
 }

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DRAW_BATCH_SIZE,
+  formatCardOrdinal,
   isVerifiedForLearn,
+  selectAdditionalNewWords,
   selectNewWordBatch,
   summarizeDrawResults,
 } from './vocabDraw.js';
@@ -129,4 +131,28 @@ test('summarizeDrawResults counts confirmed, skipped, pending, and done accurate
     pending: 0,
     done: true,
   });
+});
+
+test('selectAdditionalNewWords appends next 5 unlearned entries excluding current hand', () => {
+  const entries = Array.from({ length: 12 }, (_, i) => makeEntry(`w${i + 1}`));
+  const first = selectNewWordBatch(entries, {}, 5);
+  const next = selectAdditionalNewWords(entries, {}, first.cards.map((c) => c.id), 5);
+  assert.deepEqual(
+    next.cards.map((c) => c.id),
+    ['w6', 'w7', 'w8', 'w9', 'w10'],
+  );
+  const third = selectAdditionalNewWords(
+    entries,
+    {},
+    [...first.cards, ...next.cards].map((c) => c.id),
+    5,
+  );
+  assert.deepEqual(
+    third.cards.map((c) => c.id),
+    ['w11', 'w12'],
+  );
+  assert.equal(formatCardOrdinal(0), '壱');
+  assert.equal(formatCardOrdinal(5), '陸');
+  assert.equal(formatCardOrdinal(9), '拾');
+  assert.equal(formatCardOrdinal(10), '11');
 });

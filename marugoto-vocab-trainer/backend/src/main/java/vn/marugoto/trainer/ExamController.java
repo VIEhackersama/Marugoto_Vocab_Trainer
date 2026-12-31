@@ -31,8 +31,10 @@ class ExamController {
     }
 
     @GetMapping("/api/exams") List<ObjectNode> list() { return exams.list(); }
+    @PostMapping("/api/exams/sync") List<ObjectNode> sync() { return exams.sync(); }
     @PostMapping("/api/exams/preview") ObjectNode preview(@RequestBody JsonNode input) { return exams.preview(input); }
     @PostMapping("/api/exams/import") ObjectNode importExam(@RequestBody JsonNode input) { return exams.importExam(input); }
+    @DeleteMapping("/api/exams/{id}") ObjectNode archive(@PathVariable String id) { return exams.archiveExam(id); }
     @GetMapping("/api/exams/{id}/export") ResponseEntity<JsonNode> export(@PathVariable String id) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"exam-" + id.replaceAll("[^a-zA-Z0-9-]", "") + ".json\"")

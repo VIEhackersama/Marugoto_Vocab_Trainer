@@ -29,6 +29,10 @@ test('classifyExamKind maps Japanese and Vietnamese exam labels cleanly', () => 
   assert.equal(classifyExamKind(EXAMS[1]).className, 'kind-grammar');
   assert.equal(classifyExamKind(EXAMS[2]).tag, '［読解］');
   assert.equal(classifyExamKind(EXAMS[3]).tag, '［模試］');
+  assert.equal(classifyExamKind({ title: 'Test bất kỳ', examKind: 'vocab' }).className, 'kind-vocab');
+  assert.equal(classifyExamKind({ title: 'Test bất kỳ', examKind: 'grammar' }).className, 'kind-grammar');
+  assert.equal(classifyExamKind({ title: 'Test bất kỳ', examKind: 'reading' }).className, 'kind-reading');
+  assert.equal(classifyExamKind({ title: 'Test bất kỳ', examKind: 'jlpt_mock' }).tag, '［模試］');
 });
 
 test('summarizeExamHistory and summarizeHistoryMetrics compute accurate stats', () => {

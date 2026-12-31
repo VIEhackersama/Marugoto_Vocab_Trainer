@@ -6,6 +6,7 @@ if (!$ROOT) {
     $ROOT = (Get-Location).Path
 }
 Set-Location $ROOT
+try { [System.Net.ServicePointManager]::Expect100Continue = $false } catch {}
 
 function Start-HiddenCommand($command, $directory, $logName) {
     $logDirectory = Join-Path $ROOT 'logs'
@@ -21,11 +22,19 @@ function Start-HiddenCommand($command, $directory, $logName) {
     return [System.Diagnostics.Process]::Start($startInfo)
 }
 
+function Write-LauncherLog($message) {
+    try {
+        $logDirectory = Join-Path $ROOT 'logs'
+        New-Item -ItemType Directory -Path $logDirectory -Force -ErrorAction Stop | Out-Null
+        $logPath = Join-Path $logDirectory 'launcher.log'
+        $timestamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        $flat = ($message -replace "\r?\n", ' | ').Trim()
+        [System.IO.File]::AppendAllText($logPath, "[$timestamp] $flat`r`n", [System.Text.Encoding]::UTF8)
+    } catch {}
+}
+
 function Show-StartupError($message) {
-    if (!$NoBrowser) {
-        Add-Type -AssemblyName PresentationFramework
-        [System.Windows.MessageBox]::Show($message, 'Marugoto Vocab Trainer', 'OK', 'Warning') | Out-Null
-    }
+    Write-LauncherLog $message
 }
 
 # Only stop process trees started by this launcher, never arbitrary port owners.
@@ -108,7 +117,7 @@ function Get-BackendLogTail([int]$maxLines = 8, [int]$maxChars = 1400) {
 
 function Test-BackendHealth {
     try {
-        Invoke-RestMethod -Uri 'http://127.0.0.1:8080/api/lifecycle/status' -TimeoutSec 2 -ErrorAction Stop | Out-Null
+        Invoke-RestMethod -Uri 'http://127.0.0.1:8080/api/lifecycle/status' -TimeoutSec 4 -ErrorAction Stop | Out-Null
         return $true
     } catch {
         return $false
@@ -124,7 +133,7 @@ function Get-ViteSupervisorState([switch]$ConsumeRestart, [switch]$AsObserver) {
         }
     }
     try {
-        return Invoke-RestMethod -Uri $uri -TimeoutSec 2 -ErrorAction Stop
+        return Invoke-RestMethod -Uri $uri -TimeoutSec 4 -ErrorAction Stop
     } catch {
         return $null
     }
@@ -142,11 +151,57 @@ function Send-SupervisorStatus($state, $reason, $restartCount, $nextRetryAtMs, $
     $json = $payload | ConvertTo-Json -Compress
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
     try {
-        Invoke-RestMethod -Uri 'http://localhost:5173/__app/supervisor/status' -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 2 -ErrorAction Stop | Out-Null
-    } catch {}
+        Invoke-RestMethod -Uri 'http://localhost:5173/__app/supervisor/status' -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 4 -ErrorAction Stop | Out-Null
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Get-ExpectedViteState($backendState, [int]$restartCount, [int]$consecutiveStatusFailures) {
+    if ($backendState -eq 'backoff') { return 'backoff' }
+    if ($backendState -eq 'starting') {
+        if ($restartCount -gt 0) { return 'restarting' }
+        return 'starting'
+    }
+    if ($backendState -eq 'healthy' -and $consecutiveStatusFailures -ge 3) {
+        return 'checking'
+    }
+    return 'healthy'
+}
+
+function Sync-SupervisorStatus($backendState, $lastReason, [int]$restartCount, $nextRetryAt, $lastErrorAt, $lastLogTail, [int]$consecutiveStatusFailures) {
+    $expected = Get-ExpectedViteState $backendState $restartCount $consecutiveStatusFailures
+    if ($expected -eq 'healthy') {
+        return (Send-SupervisorStatus 'healthy' '' $restartCount $null $null '')
+    }
+    if ($expected -eq 'checking') {
+        return (Send-SupervisorStatus 'checking' "Backend tạm thời không phản hồi (lần $consecutiveStatusFailures/5)..." $restartCount $null (Get-EpochMs) $lastLogTail)
+    }
+    if ($expected -eq 'backoff') {
+        $retryMs = if ($nextRetryAt) { Get-EpochMs $nextRetryAt } else { $null }
+        return (Send-SupervisorStatus 'backoff' $lastReason $restartCount $retryMs $lastErrorAt $lastLogTail)
+    }
+    if ($expected -eq 'restarting') {
+        return (Send-SupervisorStatus 'restarting' $lastReason $restartCount $null $lastErrorAt $lastLogTail)
+    }
+    return (Send-SupervisorStatus 'starting' $lastReason $restartCount $null $null '')
 }
 
 function Start-BackendProcess {
+    try {
+        $srcExams = Join-Path $ROOT 'public\exams\library'
+        $dstExams = Join-Path $ROOT 'backend\data\exams'
+        if (Test-Path $srcExams) {
+            New-Item -ItemType Directory -Path $dstExams -Force -ErrorAction Stop | Out-Null
+            Get-ChildItem -Path $srcExams -Filter '*.json' -File -ErrorAction SilentlyContinue | ForEach-Object {
+                $target = Join-Path $dstExams $_.Name
+                if (!(Test-Path $target) -or $_.LastWriteTimeUtc -gt (Get-Item $target).LastWriteTimeUtc -or $_.Length -ne (Get-Item $target).Length) {
+                    Copy-Item -Path $_.FullName -Destination $target -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
+    } catch {}
     return Start-HiddenCommand 'mvnw.cmd spring-boot:run' (Join-Path $ROOT 'backend') 'backend.log'
 }
 
@@ -184,14 +239,42 @@ if (!$npmCmd) {
     exit 1
 }
 
+$supervisorMutex = New-Object System.Threading.Mutex($false, 'Local\MarugotoVocabTrainerSupervisor')
+$ownsMutex = $false
+try {
+    try {
+        $ownsMutex = $supervisorMutex.WaitOne(0)
+    } catch [System.Threading.AbandonedMutexException] {
+        $ownsMutex = $true
+    }
+
+    if (!$ownsMutex) {
+        # Another launch-app.ps1 supervisor is already starting or running.
+        $waitDeadline = (Get-Date).AddSeconds(15)
+        while ((Get-Date) -lt $waitDeadline) {
+            if ($null -ne (Get-ViteSupervisorState -AsObserver)) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        if (!(Test-BackendHealth)) {
+            try {
+                Invoke-RestMethod -Uri 'http://localhost:5173/__app/supervisor/restart' -Method Post -TimeoutSec 2 -ErrorAction Stop | Out-Null
+            } catch {}
+        }
+        Open-AppBrowser
+        exit 0
+    }
+
 # 2. Kiểm tra nếu ứng dụng đã đang chạy sẵn
 $backendUp = Test-BackendHealth
 
-$frontendUp = $false
-try {
-    Invoke-WebRequest -Uri 'http://localhost:5173' -TimeoutSec 1 -UseBasicParsing -ErrorAction Stop | Out-Null
-    $frontendUp = $true
-} catch {}
+$existingState = Get-ViteSupervisorState -AsObserver
+$frontendUp = ($null -ne $existingState)
+if (!$frontendUp) {
+    try {
+        Invoke-WebRequest -Uri 'http://localhost:5173' -TimeoutSec 2 -UseBasicParsing -ErrorAction Stop | Out-Null
+        $frontendUp = $true
+    } catch {}
+}
 
 if ($backendUp -and $frontendUp) {
     Open-AppBrowser
@@ -299,14 +382,42 @@ Open-AppBrowser
 $firstConnectionDeadline = (Get-Date).AddMinutes(5)
 $consecutiveStatusFailures = 0
 $consecutiveViteFailures = 0
+$frontendRestartCount = 0
 
 while ($true) {
     $sleepSeconds = if ($backendState -eq 'healthy') { 2 } else { 1 }
     Start-Sleep -Seconds $sleepSeconds
 
     if ($frontendProc -and $frontendProc.HasExited) {
-        Show-StartupError "Frontend đã dừng ngoài dự kiến.`nXem logs/frontend.log rồi mở lại start-app.vbs."
-        break
+        $feExit = Get-ProcessExitCode $frontendProc
+        $frontendProc = $null
+        if ($null -ne (Get-ViteSupervisorState -AsObserver)) {
+            # Port 5173 is still served by an existing Vite process; keep supervising silently.
+            continue
+        }
+        if ($frontendRestartCount -ge 3) {
+            Write-LauncherLog "Frontend đã dừng ngoài dự kiến quá 3 lần (mã thoát $feExit). Dừng trình giám sát."
+            break
+        }
+        $frontendRestartCount++
+        Write-LauncherLog "Frontend dừng ngoài dự kiến (mã thoát $feExit). Đang tự khởi động lại ($frontendRestartCount/3)..."
+        $frontendProc = Start-HiddenCommand 'npm run dev' $ROOT 'frontend.log'
+        $feDeadline = (Get-Date).AddSeconds(20)
+        $feRecovered = $false
+        while ((Get-Date) -lt $feDeadline) {
+            if ($frontendProc -and $frontendProc.HasExited) { break }
+            if ($null -ne (Get-ViteSupervisorState -AsObserver)) {
+                $feRecovered = $true
+                break
+            }
+            Start-Sleep -Milliseconds 500
+        }
+        if (!$feRecovered) {
+            Write-LauncherLog "Không thể khởi động lại frontend. Xem logs/frontend.log."
+            break
+        }
+        Sync-SupervisorStatus $backendState $lastReason $restartCount $nextRetryAt $lastErrorAt $lastLogTail $consecutiveStatusFailures | Out-Null
+        continue
     }
 
     $viteState = Get-ViteSupervisorState -ConsumeRestart
@@ -321,6 +432,12 @@ while ($true) {
         break
     }
 
+    $reportedViteState = if ($viteState.backend) { [string]$viteState.backend.state } else { '' }
+    $expectedViteState = Get-ExpectedViteState $backendState $restartCount $consecutiveStatusFailures
+    if ($reportedViteState -ne $expectedViteState) {
+        Sync-SupervisorStatus $backendState $lastReason $restartCount $nextRetryAt $lastErrorAt $lastLogTail $consecutiveStatusFailures | Out-Null
+    }
+
     if ($viteState.restartRequested) {
         if ($backendState -eq 'backoff') {
             $nextRetryAt = Get-Date
@@ -333,6 +450,19 @@ while ($true) {
             $lastReason = 'Khởi động lại theo yêu cầu từ giao diện.'
             $backendState = 'backoff'
             $nextRetryAt = Get-Date
+        } elseif ($backendState -eq 'healthy') {
+            if (Test-BackendHealth) {
+                Send-SupervisorStatus 'healthy' '' $restartCount $null $null '' | Out-Null
+            } else {
+                $lastLogTail = Get-BackendLogTail
+                Stop-OwnedProcessTree $backendProc
+                $backendProc = $null
+                $consecutiveStatusFailures = 0
+                $restartCount++
+                $lastReason = 'Khởi động lại theo yêu cầu từ giao diện.'
+                $backendState = 'backoff'
+                $nextRetryAt = Get-Date
+            }
         }
     }
 
@@ -420,5 +550,13 @@ while ($true) {
 # 8. Dọn dẹp process con do launcher này tạo.
 Stop-OwnedProcessTree $frontendProc
 Stop-OwnedProcessTree $backendProc
+} finally {
+    if ($ownsMutex -and $supervisorMutex) {
+        try { $supervisorMutex.ReleaseMutex() } catch {}
+    }
+    if ($supervisorMutex) {
+        try { $supervisorMutex.Dispose() } catch {}
+    }
+}
 
 exit 0

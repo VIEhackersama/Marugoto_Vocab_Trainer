@@ -1,7 +1,11 @@
 import { filterVocab } from './bunproVocab.js';
 
 export const DRAW_BATCH_SIZE = 5;
-export const DAIJI_NUMERALS = ['壱', '弐', '参', '肆', '伍'];
+export const DAIJI_NUMERALS = ['壱', '弐', '参', '肆', '伍', '陸', '漆', '捌', '玖', '拾'];
+
+export function formatCardOrdinal(index) {
+  return DAIJI_NUMERALS[index] || String(index + 1).padStart(2, '0');
+}
 
 export function isVerifiedForLearn(entry) {
   return Boolean(
@@ -44,6 +48,17 @@ export function selectNewWordBatch(
     scopedByFilter: false,
     fallbackUsed: hasNarrowFilter && allUnlearned.length > 0,
   };
+}
+
+export function selectAdditionalNewWords(
+  entries = [],
+  filters = {},
+  excludeIds = [],
+  limit = DRAW_BATCH_SIZE,
+) {
+  const excluded = excludeIds instanceof Set ? excludeIds : new Set(excludeIds);
+  const remainingEntries = entries.filter((e) => !e.tier && !excluded.has(e.id));
+  return selectNewWordBatch(remainingEntries, filters, limit);
 }
 
 export function summarizeDrawResults(cards = [], statuses = {}) {

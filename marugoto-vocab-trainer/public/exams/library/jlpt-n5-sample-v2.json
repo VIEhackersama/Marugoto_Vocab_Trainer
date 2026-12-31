@@ -1,0 +1,698 @@
+{
+  "schemaVersion": 2,
+  "id": "jlpt-n5-sample-v2",
+  "title": "JLPT N5 模擬試験 · Đề mẫu v2 (SVG · 案内表 · ★)",
+  "description": "Đề mini-mock JLPT N5 chuẩn schemaVersion 2: minh họa gạch chân 漢字読み/表記, 言い換え, sơ đồ vị trí SVG, câu sắp xếp ★ 並べ替え, đoạn văn 文章の文法, tư liệu thông báo/bảng giờ 情報検索 và liên kết chẩn đoán Bunpro N5.",
+  "timeLimitMinutes": 20,
+  "level": "N5",
+  "examKind": "jlpt_mock",
+  "scope": {
+    "mode": "full",
+    "level": "N5",
+    "note": "Toàn bộ câu hỏi và ngữ cảnh tuân thủ phạm vi Bunpro N5 (kèm furigana cho kanji ngoài scope nếu có)."
+  },
+  "sections": [
+    {
+      "id": "moji-goi",
+      "title": "第1部 · 文字・語彙",
+      "category": "moji_goi",
+      "questions": [
+        {
+          "id": "q01",
+          "type": "single_choice",
+          "mondai": "kanji_reading",
+          "difficulty": "basic",
+          "targets": [
+            {
+              "entryId": "bunpro-vocab-e1987c1796893edb52c3fa7f",
+              "kind": "VOCAB",
+              "surface": "病院",
+              "reading": "びょういん",
+              "lesson": 5
+            }
+          ],
+          "prompt": [
+            {
+              "text": "きのう、"
+            },
+            {
+              "text": "病院",
+              "underline": true
+            },
+            {
+              "text": "へ　いきました。"
+            }
+          ],
+          "options": [
+            {
+              "id": "a",
+              "text": "びよういん"
+            },
+            {
+              "id": "b",
+              "text": "びょういん"
+            },
+            {
+              "id": "c",
+              "text": "びょいん"
+            },
+            {
+              "id": "d",
+              "text": "びょうにん"
+            }
+          ],
+          "correctOptionId": "b",
+          "points": 1,
+          "explanation": "病院 đọc là びょういん (bệnh viện). Chú ý ょ nhỏ và trường âm う; びよういん (美容院) là tiệm làm tóc, びょいん thiếu trường âm, びょうにん (病人) là người bệnh."
+        },
+        {
+          "id": "q02",
+          "type": "single_choice",
+          "mondai": "kanji_reading",
+          "difficulty": "trap",
+          "targets": [
+            {
+              "entryId": "bunpro-vocab-56fb98258144b31106ff6997",
+              "kind": "VOCAB",
+              "surface": "旅行",
+              "reading": "りょこう",
+              "lesson": 5
+            }
+          ],
+          "prompt": [
+            {
+              "text": "らいしゅう、ともだちと　"
+            },
+            {
+              "text": "旅行",
+              "underline": true
+            },
+            {
+              "text": "に　いきます。"
+            }
+          ],
+          "options": [
+            {
+              "id": "a",
+              "text": "りょうこう"
+            },
+            {
+              "id": "b",
+              "text": "りょこ"
+            },
+            {
+              "id": "c",
+              "text": "りこう"
+            },
+            {
+              "id": "d",
+              "text": "りょこう"
+            }
+          ],
+          "correctOptionId": "d",
+          "points": 1,
+          "explanation": "旅行 đọc là りょこう (du lịch). Âm đầu りょ không có trường âm う, còn âm sau こう có trường âm う. Các bẫy りょうこう, りょこ, りこう đều sai độ dài hoặc thiếu âm ghép."
+        },
+        {
+          "id": "q03",
+          "type": "single_choice",
+          "mondai": "orthography",
+          "difficulty": "basic",
+          "targets": [
+            {
+              "entryId": "bunpro-vocab-799c66c787a6f10de60b955e",
+              "kind": "VOCAB",
+              "surface": "切符",
+              "reading": "きっぷ",
+              "lesson": 8
+            }
+          ],
+          "prompt": [
+            {
+              "text": "えきで　"
+            },
+            {
+              "text": "きっぷ",
+              "underline": true
+            },
+            {
+              "text": "を　かいました。"
+            }
+          ],
+          "options": [
+            {
+              "id": "a",
+              "text": "切符"
+            },
+            {
+              "id": "b",
+              "text": "切府"
+            },
+            {
+              "id": "c",
+              "text": "切付"
+            },
+            {
+              "id": "d",
+              "text": "切布"
+            }
+          ],
+          "correctOptionId": "a",
+          "points": 1,
+          "explanation": "きっぷ (vé) viết bằng Kanji là 切符. 府 (phủ), 付 (đính kèm) và 布 (vải) là các chữ Hán gần âm hoặc gần nét dùng làm nhiễu."
+        },
+        {
+          "id": "q04",
+          "type": "single_choice",
+          "mondai": "context_vocab",
+          "difficulty": "contextual",
+          "targets": [
+            {
+              "entryId": "bunpro-vocab-a99e8be9c5ae40e08f31326a",
+              "kind": "VOCAB",
+              "surface": "借りる",
+              "reading": "かりる",
+              "lesson": 3
+            },
+            {
+              "entryId": "bunpro-vocab-4d91e08b16921fbc1665182a",
+              "kind": "VOCAB",
+              "surface": "図書館",
+              "reading": "としょかん",
+              "lesson": 4
+            }
+          ],
+          "prompt": [
+            {
+              "text": "図書館",
+              "reading": "としょかん"
+            },
+            {
+              "text": "で　"
+            },
+            {
+              "text": "本",
+              "reading": "ほん"
+            },
+            {
+              "text": "を　（　　）。"
+            }
+          ],
+          "options": [
+            {
+              "id": "a",
+              "text": "かいます"
+            },
+            {
+              "id": "b",
+              "text": "かします"
+            },
+            {
+              "id": "c",
+              "text": "かります"
+            },
+            {
+              "id": "d",
+              "text": "かえします"
+            }
+          ],
+          "correctOptionId": "c",
+          "points": 1,
+          "explanation": "Ở thư viện thì mượn sách: 図書館で本をかります (借りる). かします là cho mượn (đối nghĩa), かいます là mua (không hợp ngữ cảnh thư viện), かえします là trả lại."
+        },
+        {
+          "id": "q05",
+          "type": "single_choice",
+          "mondai": "paraphrase",
+          "difficulty": "trap",
+          "targets": [
+            {
+              "entryId": "bunpro-vocab-c2b428f6f05a08ae0ec34ff1",
+              "kind": "VOCAB",
+              "surface": "歩く",
+              "reading": "あるく",
+              "lesson": 4
+            }
+          ],
+          "prompt": [
+            {
+              "text": "わたしの　"
+            },
+            {
+              "text": "うちから　えきまで　あるいて　",
+              "underline": true
+            },
+            {
+              "text": "五分",
+              "reading": "ごふん",
+              "underline": true
+            },
+            {
+              "text": "です",
+              "underline": true
+            },
+            {
+              "text": "。"
+            }
+          ],
+          "options": [
+            {
+              "id": "a",
+              "text": "えきは　うちから　とても　ちかいです。"
+            },
+            {
+              "id": "b",
+              "text": "えきは　うちから　とても　とおいです。"
+            },
+            {
+              "id": "c",
+              "text": "えきは　うちより　とても　おおきいです。"
+            },
+            {
+              "id": "d",
+              "text": "えきは　うちより　とても　あたらしいです。"
+            }
+          ],
+          "correctOptionId": "a",
+          "points": 1,
+          "explanation": "Từ nhà đi bộ tới ga chỉ mất 5 phút (あるいて五分) tương đương với 「えきはうちからとてもちかいです」 (nhà ga rất gần nhà). とおい là xa (ngược nghĩa); おおきい và あたらしい không liên quan khoảng cách."
+        }
+      ]
+    },
+    {
+      "id": "bunpo",
+      "title": "第2部 · 文法",
+      "category": "bunpo_dokkai",
+      "questions": [
+        {
+          "id": "q06",
+          "type": "single_choice",
+          "mondai": "grammar_choice",
+          "difficulty": "basic",
+          "targets": [
+            {
+              "entryId": "bunpro-grammar-cccff408a912cc292ece9f51",
+              "kind": "GRAMMAR",
+              "surface": "で",
+              "lesson": 3
+            },
+            {
+              "entryId": "bunpro-grammar-42e18561e54db1fd7ecf46fc",
+              "kind": "GRAMMAR",
+              "surface": "に",
+              "lesson": 3
+            }
+          ],
+          "prompt": "A「まいにち、どこ（　）しんぶんを　よみますか。」\nB「へやの　つくえで　よみます。」",
+          "options": [
+            {
+              "id": "a",
+              "text": "に"
+            },
+            {
+              "id": "b",
+              "text": "で"
+            },
+            {
+              "id": "c",
+              "text": "へ"
+            },
+            {
+              "id": "d",
+              "text": "を"
+            }
+          ],
+          "correctOptionId": "b",
+          "points": 1,
+          "explanation": "よみます là hành động xảy ra tại một địa điểm, vì vậy dùng trợ từ で (どこでよみますか). に dùng cho nơi tồn tại hoặc đích đến di chuyển."
+        },
+        {
+          "id": "q07",
+          "type": "single_choice",
+          "mondai": "grammar_choice",
+          "difficulty": "contextual",
+          "targets": [
+            {
+              "entryId": "bunpro-vocab-c72ec2d13c79a0d69f8c6325",
+              "kind": "VOCAB",
+              "surface": "下",
+              "reading": "した",
+              "lesson": 12
+            },
+            {
+              "entryId": "bunpro-grammar-1f7165e76e3521db643d19b2",
+              "kind": "GRAMMAR",
+              "surface": "がいる",
+              "lesson": 3
+            }
+          ],
+          "prompt": [
+            {
+              "text": "えを　みてください。ねこは　つくえの　（　）に　います。"
+            }
+          ],
+          "media": {
+            "kind": "svg",
+            "alt": "Sơ đồ chiếc bàn có một quyển sách ở trên mặt bàn, đồng hồ bên phải bàn và một con mèo ở dưới gầm bàn",
+            "caption": "へやの え",
+            "maxWidth": 380,
+            "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 200\"><rect x=\"12\" y=\"12\" width=\"336\" height=\"176\" rx=\"8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" opacity=\"0.35\"/><line x1=\"24\" y1=\"168\" x2=\"336\" y2=\"168\" stroke=\"currentColor\" stroke-width=\"1.5\" opacity=\"0.5\"/><rect x=\"95\" y=\"96\" width=\"160\" height=\"12\" rx=\"2\" fill=\"currentColor\" fill-opacity=\"0.14\" stroke=\"currentColor\" stroke-width=\"2\"/><line x1=\"108\" y1=\"108\" x2=\"108\" y2=\"168\" stroke=\"currentColor\" stroke-width=\"3\"/><line x1=\"242\" y1=\"108\" x2=\"242\" y2=\"168\" stroke=\"currentColor\" stroke-width=\"3\"/><rect x=\"128\" y=\"76\" width=\"46\" height=\"20\" rx=\"2\" fill=\"currentColor\" fill-opacity=\"0.22\" stroke=\"currentColor\" stroke-width=\"1.6\"/><text x=\"151\" y=\"90\" font-size=\"11\" text-anchor=\"middle\" fill=\"currentColor\">ほん</text><circle cx=\"298\" cy=\"102\" r=\"20\" fill=\"currentColor\" fill-opacity=\"0.08\" stroke=\"currentColor\" stroke-width=\"1.8\"/><line x1=\"298\" y1=\"102\" x2=\"298\" y2=\"88\" stroke=\"currentColor\" stroke-width=\"2\"/><line x1=\"298\" y1=\"102\" x2=\"309\" y2=\"106\" stroke=\"currentColor\" stroke-width=\"1.8\"/><text x=\"298\" y=\"138\" font-size=\"11\" text-anchor=\"middle\" fill=\"currentColor\">とけい</text><circle cx=\"175\" cy=\"144\" r=\"13\" fill=\"currentColor\" fill-opacity=\"0.2\" stroke=\"currentColor\" stroke-width=\"1.8\"/><polygon points=\"165,135 167,124 174,132\" fill=\"currentColor\" fill-opacity=\"0.2\" stroke=\"currentColor\" stroke-width=\"1.5\"/><polygon points=\"185,135 183,124 176,132\" fill=\"currentColor\" fill-opacity=\"0.2\" stroke=\"currentColor\" stroke-width=\"1.5\"/><circle cx=\"170\" cy=\"143\" r=\"1.6\" fill=\"currentColor\"/><circle cx=\"180\" cy=\"143\" r=\"1.6\" fill=\"currentColor\"/><path d=\"M188,150 Q206,144 202,130\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><text x=\"175\" y=\"182\" font-size=\"11\" text-anchor=\"middle\" fill=\"currentColor\">ねこ</text></svg>"
+          },
+          "options": [
+            {
+              "id": "a",
+              "text": "うえ"
+            },
+            {
+              "id": "b",
+              "text": "みぎ"
+            },
+            {
+              "id": "c",
+              "text": "した"
+            },
+            {
+              "id": "d",
+              "text": "なか"
+            }
+          ],
+          "correctOptionId": "c",
+          "points": 1,
+          "explanation": "Trong hình, quyển sách (ほん) ở trên bàn (うえ), đồng hồ (とけい) ở bên phải (みぎ), còn con mèo (ねこ) ở dưới gầm bàn nên đáp án đúng là した (下)."
+        },
+        {
+          "id": "q08",
+          "type": "single_choice",
+          "mondai": "star_order",
+          "difficulty": "trap",
+          "targets": [
+            {
+              "entryId": "bunpro-grammar-783f7b91774dc0c4cd188223",
+              "kind": "GRAMMAR",
+              "surface": "てはいけない",
+              "lesson": 9
+            },
+            {
+              "entryId": "bunpro-vocab-3b438e0714500b129649d794",
+              "kind": "VOCAB",
+              "surface": "写真",
+              "reading": "しゃしん",
+              "lesson": 5
+            }
+          ],
+          "prompt": [
+            {
+              "text": "この　へやでは　＿＿　＿＿　"
+            },
+            {
+              "text": "★",
+              "star": true
+            },
+            {
+              "text": "　＿＿　いけません。"
+            }
+          ],
+          "options": [
+            {
+              "id": "a",
+              "text": "は"
+            },
+            {
+              "id": "b",
+              "text": "を"
+            },
+            {
+              "id": "c",
+              "text": "しゃしん"
+            },
+            {
+              "id": "d",
+              "text": "とって"
+            }
+          ],
+          "correctOptionId": "d",
+          "points": 1,
+          "explanation": "Thứ tự đúng: しゃしん → を → とって → は いけません (không được chụp ảnh ở căn phòng này). Cấu trúc mẫu V-てはいけません. Vị trí dấu ★ là とって."
+        },
+        {
+          "id": "q09",
+          "type": "single_choice",
+          "mondai": "star_order",
+          "difficulty": "trap",
+          "targets": [
+            {
+              "entryId": "bunpro-grammar-8d0e7d0c2234f9919d7d383c",
+              "kind": "GRAMMAR",
+              "surface": "てから",
+              "lesson": 7
+            }
+          ],
+          "prompt": [
+            {
+              "text": "わたしは　＿＿　＿＿　"
+            },
+            {
+              "text": "★",
+              "star": true
+            },
+            {
+              "text": "　＿＿　たべます。"
+            }
+          ],
+          "options": [
+            {
+              "id": "a",
+              "text": "てを"
+            },
+            {
+              "id": "b",
+              "text": "から"
+            },
+            {
+              "id": "c",
+              "text": "ごはんを"
+            },
+            {
+              "id": "d",
+              "text": "あらって"
+            }
+          ],
+          "correctOptionId": "b",
+          "points": 1,
+          "explanation": "Thứ tự đúng: てを → あらって → から → ごはんを たべます (rửa tay xong rồi mới ăn cơm). Mẫu ～てから nối hai hành động theo thứ tự trước sau. Vị trí dấu ★ là から."
+        }
+      ]
+    },
+    {
+      "id": "dokkai-info",
+      "title": "第3部 · 文章の文法・情報検索",
+      "category": "bunpo_dokkai",
+      "passage": [
+        {
+          "text": "わたしは　まいあさ　"
+        },
+        {
+          "text": "七時",
+          "reading": "しちじ"
+        },
+        {
+          "text": "に　おきます。あさごはんを　たべます。"
+        },
+        {
+          "text": " [ 1 ] ",
+          "bold": true
+        },
+        {
+          "text": "、バスで　だいがくへ　いきます。"
+        }
+      ],
+      "media": [
+        {
+          "kind": "notice",
+          "title": "さくら図書館の おしらせ",
+          "subtitle": "なつやすみの あいている じかん",
+          "body": "はちがつは　げつようびから　どようびまで　あいています。",
+          "fields": [
+            {
+              "label": "じかん",
+              "value": "9:00 ～ 17:00"
+            },
+            {
+              "label": "やすみ",
+              "value": "にちようび"
+            }
+          ],
+          "footer": "さくら図書館"
+        },
+        {
+          "kind": "table",
+          "caption": "だいがく行き バス じこくひょう",
+          "headers": [
+            "びん",
+            "えきはつ",
+            "だいがく着",
+            "りょうきん"
+          ],
+          "rows": [
+            [
+              "1",
+              "8:10",
+              "8:30",
+              "200円"
+            ],
+            [
+              "2",
+              "8:30",
+              "8:50",
+              "200円"
+            ],
+            [
+              "3",
+              "9:00",
+              "9:20",
+              "200円"
+            ]
+          ],
+          "note": "※にちようびは　やすみです。"
+        }
+      ],
+      "questions": [
+        {
+          "id": "q10",
+          "type": "single_choice",
+          "mondai": "text_grammar",
+          "difficulty": "contextual",
+          "targets": [
+            {
+              "entryId": "bunpro-grammar-8d0e7d0c2234f9919d7d383c",
+              "kind": "GRAMMAR",
+              "surface": "てから",
+              "lesson": 7
+            }
+          ],
+          "prompt": [
+            {
+              "text": "ぶんの　"
+            },
+            {
+              "text": "[ 1 ]",
+              "bold": true
+            },
+            {
+              "text": "に　なにが　はいりますか。"
+            }
+          ],
+          "options": [
+            {
+              "id": "a",
+              "text": "それから"
+            },
+            {
+              "id": "b",
+              "text": "でも"
+            },
+            {
+              "id": "c",
+              "text": "しかし"
+            },
+            {
+              "id": "d",
+              "text": "どうして"
+            }
+          ],
+          "correctOptionId": "a",
+          "points": 1,
+          "explanation": "Hai câu kể trình tự sinh hoạt buổi sáng liên tiếp (ăn sáng → sau đó đi xe buýt tới trường), nên dùng それから. でも và しかし chỉ sự tương phản; どうして dùng để hỏi lý do."
+        },
+        {
+          "id": "q11",
+          "type": "single_choice",
+          "mondai": "info_retrieval",
+          "difficulty": "contextual",
+          "targets": [
+            {
+              "entryId": "bunpro-vocab-1f6872a3f583f39351c2c473",
+              "kind": "VOCAB",
+              "surface": "バス",
+              "reading": "バス",
+              "lesson": 3
+            },
+            {
+              "entryId": "bunpro-vocab-d1e9099d140d0d3282b64e2e",
+              "kind": "VOCAB",
+              "surface": "時間",
+              "reading": "じかん",
+              "lesson": 5
+            }
+          ],
+          "prompt": "9:00までに　だいがくへ　いきたいです。えきはつの　いちばん　おそい　バスは　なんじですか。",
+          "options": [
+            {
+              "id": "a",
+              "text": "8:10"
+            },
+            {
+              "id": "b",
+              "text": "8:20"
+            },
+            {
+              "id": "c",
+              "text": "8:30"
+            },
+            {
+              "id": "d",
+              "text": "9:00"
+            }
+          ],
+          "correctOptionId": "c",
+          "points": 1,
+          "explanation": "Theo bảng バス じこくひょう: chuyến 2 rời ga lúc 8:30 và tới trường lúc 8:50 (kịp trước 9:00). Chuyến 3 rời ga 9:00 thì tới 9:20 sẽ bị trễ."
+        },
+        {
+          "id": "q12",
+          "type": "single_choice",
+          "mondai": "info_retrieval",
+          "difficulty": "trap",
+          "targets": [
+            {
+              "entryId": "bunpro-vocab-c2a37446f583c2c0c237d8a2",
+              "kind": "VOCAB",
+              "surface": "休み",
+              "reading": "やすみ",
+              "lesson": 6
+            },
+            {
+              "entryId": "bunpro-vocab-619c8ce93ae1cb45c9c461c4",
+              "kind": "VOCAB",
+              "surface": "日曜日",
+              "reading": "にちようび",
+              "lesson": 7
+            }
+          ],
+          "prompt": "はちがつの　おしらせを　みてください。図書館と　バスの　りょうほうが　やすみの　ひは　いつですか。",
+          "options": [
+            {
+              "id": "a",
+              "text": "げつようび"
+            },
+            {
+              "id": "b",
+              "text": "すいようび"
+            },
+            {
+              "id": "c",
+              "text": "どようび"
+            },
+            {
+              "id": "d",
+              "text": "にちようび"
+            }
+          ],
+          "correctOptionId": "d",
+          "points": 1,
+          "explanation": "Tờ thông báo ghi rõ thư viện mở từ thứ hai đến thứ bảy (やすみ: にちようび), và ghi chú bảng giờ xe buýt cũng ghi ※にちようびはやすみです. Vì vậy ngày cả hai đều nghỉ là にちようび (Chủ nhật)."
+        }
+      ]
+    }
+  ]
+}

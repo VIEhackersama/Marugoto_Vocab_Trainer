@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client.js';
+import { filterVocab } from '../bunproVocab.js';
 import {
-  DAIJI_NUMERALS,
   DRAW_BATCH_SIZE,
+  formatCardOrdinal,
   isVerifiedForLearn,
+  selectAdditionalNewWords,
   selectNewWordBatch,
   summarizeDrawResults,
 } from '../vocabDraw.js';
@@ -64,10 +66,14 @@ export function VocabNewWordDraw({
   const [batch, setBatch] = useState(() =>
     selectNewWordBatch(entries, filters, DRAW_BATCH_SIZE),
   );
+  const [batchSeq, setBatchSeq] = useState(0);
   const [index, setIndex] = useState(0);
+  const [inspectIndex, setInspectIndex] = useState(null);
+  const [inspectJustStamped, setInspectJustStamped] = useState(false);
   const [phase, setPhase] = useState('deck'); // 'deck' | 'revealed' | 'stamping' | 'exiting-confirm' | 'exiting-skip' | 'summary'
   const [statuses, setStatuses] = useState({});
   const [detailsMap, setDetailsMap] = useState({});
+  const [exampleIndex, setExampleIndex] = useState(0);
   const [furigana, setFurigana] = useState(true);
   const [dealKey, setDealKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -83,24 +89,53 @@ export function VocabNewWordDraw({
 
   const alive = useRef(true);
   const batchVersion = useRef(1);
+  const fetchedIdsRef = useRef(new Set());
   const actionLock = useRef(false);
   const timersRef = useRef([]);
 
   const cards = batch.cards;
-  const card = phase !== 'summary' ? cards[index] || null : null;
+  const inspecting = inspectIndex !== null && phase !== 'summary';
+  const displayIndex = inspecting ? inspectIndex : index;
+  const card = phase !== 'summary' ? cards[displayIndex] || null : null;
+  const inspectedStatus = inspecting && card ? statuses[card.id] : null;
   const summary = useMemo(() => summarizeDrawResults(cards, statuses), [cards, statuses]);
   const remainingInCatalog = useMemo(
     () => entries.filter((e) => !e.tier).length,
     [entries],
   );
+  const liveScopedUnlearned = useMemo(
+    () =>
+      batch.scopedByFilter
+        ? filterVocab(entries, { ...filters, tier: 'NEW', state: 'all' }).length
+        : remainingInCatalog,
+    [batch.scopedByFilter, entries, filters, remainingInCatalog],
+  );
+  const additionalBatch = useMemo(
+    () =>
+      selectAdditionalNewWords(
+        entries,
+        filters,
+        cards.map((c) => c.id),
+        DRAW_BATCH_SIZE,
+      ),
+    [entries, filters, cards],
+  );
   const remainingUndrawn = Math.max(0, cards.length - index - 1);
   const processedCards = useMemo(
-    () => cards.filter((c) => statuses[c.id]),
+    () =>
+      cards
+        .map((c, cardIdx) => ({ card: c, cardIdx }))
+        .filter(({ card: c }) => Boolean(statuses[c.id])),
     [cards, statuses],
   );
   const activeDetail = card ? detailsMap[card.id] : null;
-  const firstExample = activeDetail?.content?.vocab?.examples?.[0] || null;
+  const examples = activeDetail?.content?.vocab?.examples || [];
+  const safeExampleIndex = examples.length
+    ? Math.min(exampleIndex, examples.length - 1)
+    : 0;
+  const currentExample = examples[safeExampleIndex] || null;
   const isRevealed =
+    inspecting ||
     phase === 'revealed' ||
     phase === 'stamping' ||
     phase === 'exiting-confirm' ||
@@ -141,14 +176,19 @@ export function VocabNewWordDraw({
     scheduleTimer(() => {
       setPhase((cur) => (cur === 'deck' ? 'revealed' : cur));
     }, delay);
-  }, [batch]);
+  }, [batchSeq]);
 
-  // Prefetch full details (example sentences + furigana tokens) for the drawn 5 cards
   useEffect(() => {
-    const ver = ++batchVersion.current;
+    setExampleIndex(0);
+  }, [card?.id, batchSeq]);
+
+  // Prefetch full details (example sentences + furigana tokens) for any unfetched cards in hand
+  useEffect(() => {
+    const ver = batchVersion.current;
     if (!cards.length) return;
-    setDetailsMap({});
     cards.forEach((c) => {
+      if (fetchedIdsRef.current.has(c.id)) return;
+      fetchedIdsRef.current.add(c.id);
       api(`/api/bunpro/vocab/entries/${c.id}`)
         .then((data) => {
           if (alive.current && ver === batchVersion.current) {
@@ -156,22 +196,83 @@ export function VocabNewWordDraw({
           }
         })
         .catch(() => {
-          // Non-fatal: card still displays title/reading/meaning cleanly without example.
+          fetchedIdsRef.current.delete(c.id);
         });
     });
-  }, [batch]);
+  }, [cards]);
 
   function startNewBatch() {
     clearTimers();
     actionLock.current = false;
+    batchVersion.current++;
+    fetchedIdsRef.current = new Set();
+    setDetailsMap({});
+    setBatchSeq((s) => s + 1);
     setBusy(false);
     setError('');
     setStatuses({});
     setIndex(0);
+    setInspectIndex(null);
+    setInspectJustStamped(false);
     setPhase('deck');
     setTilt({ x: 0, y: 0, gx: 50, gy: 35 });
     setDealKey((k) => k + 1);
     setBatch(selectNewWordBatch(entries, filters, DRAW_BATCH_SIZE));
+  }
+
+  function appendMoreCards() {
+    if (busy || !additionalBatch.cards.length) return;
+    setError('');
+    setBatch((prev) => ({
+      ...prev,
+      cards: [...prev.cards, ...additionalBatch.cards],
+    }));
+  }
+
+  function openInspect(cardIdx) {
+    if (
+      busy ||
+      phase === 'summary' ||
+      phase === 'stamping' ||
+      phase === 'exiting-confirm' ||
+      phase === 'exiting-skip'
+    ) {
+      return;
+    }
+    setError('');
+    setInspectJustStamped(false);
+    setTilt({ x: 0, y: 0, gx: 50, gy: 35 });
+    if (cardIdx === null || cardIdx === inspectIndex || cardIdx === index) {
+      if (inspectIndex !== null) {
+        setInspectIndex(null);
+        setDealKey((k) => k + 1);
+      }
+      return;
+    }
+    if (!cards[cardIdx] || !statuses[cards[cardIdx].id]) return;
+    setInspectIndex(cardIdx);
+    setDealKey((k) => k + 1);
+  }
+
+  async function confirmInspected() {
+    if (actionLock.current || !inspecting || !card || statuses[card.id] === 'confirmed') return;
+    actionLock.current = true;
+    setBusy(true);
+    setError('');
+    const target = card;
+    try {
+      const immediateDue = await writeConfirmToBackend(target);
+      if (!alive.current) return;
+      setStatuses((prev) => ({ ...prev, [target.id]: 'confirmed' }));
+      setInspectJustStamped(true);
+      onConfirmed?.(target.id, immediateDue);
+    } catch (e) {
+      if (!alive.current) return;
+      setError(e.message || 'Không thể xác nhận từ này. Vui lòng thử lại.');
+    } finally {
+      actionLock.current = false;
+      if (alive.current) setBusy(false);
+    }
   }
 
   function revealCurrent() {
@@ -305,6 +406,27 @@ export function VocabNewWordDraw({
         speakWord(card.content.reading || card.content.title);
         return;
       }
+      if (inspecting) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          openInspect(null);
+        } else if (e.key === '[' && examples.length > 1) {
+          e.preventDefault();
+          setExampleIndex((i) => Math.max(0, i - 1));
+        } else if (e.key === ']' && examples.length > 1) {
+          e.preventDefault();
+          setExampleIndex((i) => Math.min(examples.length - 1, i + 1));
+        } else if (
+          e.key === 'Enter' &&
+          inspectedStatus !== 'confirmed' &&
+          tag !== 'BUTTON' &&
+          tag !== 'A'
+        ) {
+          e.preventDefault();
+          confirmInspected();
+        }
+        return;
+      }
       if (phase === 'deck' && (e.code === 'Space' || e.key === 'Enter')) {
         if (e.code === 'Space' || (tag !== 'BUTTON' && tag !== 'A')) {
           e.preventDefault();
@@ -313,7 +435,13 @@ export function VocabNewWordDraw({
         return;
       }
       if (phase === 'revealed') {
-        if (e.key === 'Enter' && tag !== 'BUTTON' && tag !== 'A') {
+        if (e.key === '[' && examples.length > 1) {
+          e.preventDefault();
+          setExampleIndex((i) => Math.max(0, i - 1));
+        } else if (e.key === ']' && examples.length > 1) {
+          e.preventDefault();
+          setExampleIndex((i) => Math.min(examples.length - 1, i + 1));
+        } else if (e.key === 'Enter' && tag !== 'BUTTON' && tag !== 'A') {
           e.preventDefault();
           confirmCurrent();
         } else if (e.key === 's' || e.key === 'S' || e.key === 'ArrowRight') {
@@ -327,7 +455,7 @@ export function VocabNewWordDraw({
   });
 
   function handlePointerMove(e) {
-    if (phase !== 'revealed' || prefersReducedMotion()) return;
+    if ((!inspecting && phase !== 'revealed') || prefersReducedMotion()) return;
     if (e.pointerType !== 'mouse') return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
@@ -345,14 +473,16 @@ export function VocabNewWordDraw({
     setTilt({ x: 0, y: 0, gx: 50, gy: 35 });
   }
 
-  const sweepClass =
-    phase === 'exiting-confirm'
+  const sweepClass = inspecting
+    ? 'is-recall-in'
+    : phase === 'exiting-confirm'
       ? 'is-exit-confirm'
       : phase === 'exiting-skip'
         ? 'is-exit-skip'
         : 'is-deal-in';
 
-  const daijiCurrent = DAIJI_NUMERALS[index] || String(index + 1);
+  const daijiCurrent = formatCardOrdinal(displayIndex);
+  const daijiActive = formatCardOrdinal(index);
   const kanjiLesson = card ? toKanjiLesson(card.lesson) : '';
 
   return (
@@ -384,14 +514,36 @@ export function VocabNewWordDraw({
               {cards.map((c, i) => {
                 const st = statuses[c.id];
                 const isCurrent = phase !== 'summary' && i === index;
+                const isViewing = inspecting && i === inspectIndex;
+                const canClick = phase !== 'summary' && (Boolean(st) || (inspecting && isCurrent));
+                const slotClass = `draw-slot ${st === 'confirmed' ? 'is-confirmed' : st === 'skipped' ? 'is-skipped' : isCurrent ? 'is-active' : ''} ${isViewing ? 'is-viewing' : ''} ${canClick ? 'is-clickable' : ''}`;
+                const titleText = `${c.content.title} — ${st === 'confirmed' ? 'Đã xác nhận (bấm để xem lại)' : st === 'skipped' ? 'Để sau (bấm để xem lại)' : isCurrent ? 'Thẻ đang rút' : 'Chưa rút'}`;
+                if (canClick) {
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="listitem"
+                      className={slotClass}
+                      aria-pressed={isViewing}
+                      title={titleText}
+                      disabled={busy}
+                      onClick={() => openInspect(isCurrent ? null : i)}
+                    >
+                      <span>{formatCardOrdinal(i)}</span>
+                      {st === 'confirmed' && <span className="draw-slot-mark">済</span>}
+                      {st === 'skipped' && <span className="draw-slot-mark">未</span>}
+                    </button>
+                  );
+                }
                 return (
                   <span
                     key={c.id}
                     role="listitem"
-                    className={`draw-slot ${st === 'confirmed' ? 'is-confirmed' : st === 'skipped' ? 'is-skipped' : isCurrent ? 'is-active' : ''}`}
-                    title={`${c.content.title} — ${st === 'confirmed' ? 'Đã xác nhận' : st === 'skipped' ? 'Để sau' : isCurrent ? 'Đang mở' : 'Chưa rút'}`}
+                    className={slotClass}
+                    title={titleText}
                   >
-                    <span>{DAIJI_NUMERALS[i] || i + 1}</span>
+                    <span>{formatCardOrdinal(i)}</span>
                     {st === 'confirmed' && <span className="draw-slot-mark">済</span>}
                     {st === 'skipped' && <span className="draw-slot-mark">未</span>}
                   </span>
@@ -400,10 +552,11 @@ export function VocabNewWordDraw({
             </div>
 
             <div className="draw-top-meta">
-              <span className="draw-scope-note">
-                {batch.scopedByFilter
-                  ? `Theo bộ lọc · ${batch.scopedUnlearnedCount} chưa học`
-                  : `${level} · còn ${remainingInCatalog} từ chưa học`}
+              <span className="draw-unlearned-pill" data-testid="draw-unlearned-count">
+                Chưa học ({level}): <strong>{remainingInCatalog.toLocaleString('vi-VN')}</strong>
+                {batch.scopedByFilter && (
+                  <span className="draw-unlearned-scoped"> · {liveScopedUnlearned} theo bộ lọc</span>
+                )}
               </span>
               <label className="draw-auto-toggle">
                 <input
@@ -450,7 +603,7 @@ export function VocabNewWordDraw({
                       className={`draw-summary-card ${isConfirmed ? 'is-confirmed' : 'is-skipped'}`}
                     >
                       <div className="draw-summary-top">
-                        <span>{DAIJI_NUMERALS[i] || i + 1}</span>
+                        <span>{formatCardOrdinal(i)}</span>
                         <span className={`draw-summary-badge ${isConfirmed ? 'is-confirmed' : 'is-skipped'}`}>
                           {isConfirmed ? '済 Beginner 1' : '未 Chưa học'}
                         </span>
@@ -519,13 +672,13 @@ export function VocabNewWordDraw({
                 {remainingUndrawn > 0 ? (
                   <button
                     type="button"
-                    className={`yamafuda-stack ${phase === 'deck' ? 'is-clickable' : ''}`}
+                    className={`yamafuda-stack ${phase === 'deck' && !inspecting ? 'is-clickable' : ''}`}
                     aria-label={
-                      phase === 'deck'
+                      phase === 'deck' && !inspecting
                         ? `Rút lá thẻ tiếp theo (${remainingUndrawn} lá còn lại)`
                         : `Còn ${remainingUndrawn} lá trong chồng thẻ`
                     }
-                    disabled={phase !== 'deck' || busy}
+                    disabled={phase !== 'deck' || inspecting || busy}
                     onClick={revealCurrent}
                   >
                     {remainingUndrawn >= 3 && <span className="yamafuda-layer layer-3" aria-hidden="true" />}
@@ -534,14 +687,43 @@ export function VocabNewWordDraw({
                       <span className="yamafuda-kamon">新</span>
                     </span>
                   </button>
+                ) : additionalBatch.cards.length > 0 ? (
+                  <button
+                    type="button"
+                    className="yamafuda-add-btn"
+                    data-testid="draw-add-more"
+                    disabled={busy}
+                    onClick={appendMoreCards}
+                    aria-label={`Thêm ${additionalBatch.cards.length} thẻ mới tiếp theo vào chồng thẻ`}
+                  >
+                    <span className="yamafuda-add-icon" aria-hidden="true">
+                      <Icon name="plus" size={22} />
+                    </span>
+                    <span className="yamafuda-add-label">
+                      Thêm {additionalBatch.cards.length} thẻ tiếp
+                    </span>
+                    <span className="yamafuda-add-sub jp-motif" aria-hidden="true">追加・山札</span>
+                  </button>
                 ) : (
                   <div className="yamafuda-empty">
-                    Lá cuối cùng trong lượt này
+                    Đã hết từ chưa học
                   </div>
                 )}
                 <p className="draw-deck-caption">
-                  Còn <strong>{remainingUndrawn}</strong> lá chờ
-                  {phase === 'deck' && <><br />Chạm thẻ để mở lá <strong>{daijiCurrent}</strong></>}
+                  {remainingUndrawn > 0 ? (
+                    <>
+                      Còn <strong>{remainingUndrawn}</strong> lá chờ
+                      {phase === 'deck' && !inspecting && <><br />Chạm thẻ để mở lá <strong>{daijiActive}</strong></>}
+                    </>
+                  ) : additionalBatch.cards.length > 0 ? (
+                    <>
+                      Bấm <strong>+</strong> để nối thêm
+                      <br />
+                      Còn <strong>{remainingInCatalog.toLocaleString('vi-VN')}</strong> từ chưa học
+                    </>
+                  ) : (
+                    <>Còn <strong>0</strong> từ chưa học</>
+                  )}
                 </p>
               </div>
 
@@ -584,7 +766,7 @@ export function VocabNewWordDraw({
                           <div className="karuta-back-wagara" aria-hidden="true" />
                           <div className="karuta-back-frame" aria-hidden="true" />
                           <span className="karuta-back-ordinal">
-                            {daijiCurrent} / {DAIJI_NUMERALS[cards.length - 1] || cards.length}
+                            {daijiCurrent} / {formatCardOrdinal(cards.length - 1)}
                           </span>
                           <div className="karuta-back-seal" aria-hidden="true">新</div>
                           <p className="karuta-back-title">新出語彙</p>
@@ -609,8 +791,13 @@ export function VocabNewWordDraw({
                             {`新語札・${level}`}
                           </div>
 
-                          {(phase === 'stamping' || phase === 'exiting-confirm') && (
-                            <div className="karuta-hanko-seal" aria-hidden="true">
+                          {(phase === 'stamping' ||
+                            phase === 'exiting-confirm' ||
+                            (inspecting && inspectedStatus === 'confirmed')) && (
+                            <div
+                              className={`karuta-hanko-seal ${inspecting && !inspectJustStamped ? 'is-settled' : ''}`}
+                              aria-hidden="true"
+                            >
                               <HankoSumiSeal size={78} />
                             </div>
                           )}
@@ -618,7 +805,12 @@ export function VocabNewWordDraw({
                           <div className="karuta-head">
                             <span className="karuta-daiji-pill">
                               <b>{daijiCurrent}</b>
-                              <span>{String(index + 1).padStart(2, '0')} / {String(cards.length).padStart(2, '0')}</span>
+                              <span>{String(displayIndex + 1).padStart(2, '0')} / {String(cards.length).padStart(2, '0')}</span>
+                              {inspecting && (
+                                <span className={`karuta-inspect-tag ${inspectedStatus === 'confirmed' ? 'is-confirmed' : 'is-skipped'}`}>
+                                  {inspectedStatus === 'confirmed' ? 'Xem lại · Đã học' : 'Xem lại · Chưa học'}
+                                </span>
+                              )}
                             </span>
                             <span>
                               Lesson {String(card.lesson).padStart(2, '0')}
@@ -627,23 +819,22 @@ export function VocabNewWordDraw({
                           </div>
 
                           <div className="karuta-word-block">
-                            <div className="karuta-word-row">
-                              <h2 className="karuta-term" lang="ja" data-testid="draw-card-title">
-                                {card.content.title}
-                              </h2>
-                              <button
-                                type="button"
-                                className="karuta-audio-btn"
-                                aria-label="Nghe phát âm"
-                                title="Nghe phát âm (R)"
-                                onClick={() => speakWord(card.content.reading || card.content.title)}
-                              >
-                                <Icon name="audio" size={16} />
-                              </button>
-                            </div>
+                            <h2 className="karuta-term" lang="ja" data-testid="draw-card-title">
+                              {card.content.title}
+                            </h2>
                             {card.content.reading && card.content.reading !== card.content.title && (
                               <p className="karuta-reading" lang="ja">{card.content.reading}</p>
                             )}
+                            <button
+                              type="button"
+                              className="karuta-audio-btn"
+                              aria-label="Nghe phát âm"
+                              title="Nghe phát âm (R)"
+                              onClick={() => speakWord(card.content.reading || card.content.title)}
+                            >
+                              <Icon name="audio" size={14} />
+                              <span>Phát âm</span>
+                            </button>
                           </div>
 
                           <div className="karuta-hanko-rule" aria-hidden="true" />
@@ -667,32 +858,81 @@ export function VocabNewWordDraw({
                           <div className="karuta-example-box">
                             <div className="karuta-example-head">
                               <span>Ví dụ ngữ cảnh</span>
-                              {firstExample && (
-                                <label className="karuta-furi-toggle">
-                                  <input
-                                    className="jp-check"
-                                    type="checkbox"
-                                    checked={furigana}
-                                    onChange={(e) => setFurigana(e.target.checked)}
-                                  />
-                                  Furigana
-                                </label>
+                              {currentExample && (
+                                <div className="karuta-example-controls">
+                                  {examples.length > 1 && (
+                                    <div
+                                      className="karuta-example-nav"
+                                      role="group"
+                                      aria-label="Chuyển câu ví dụ"
+                                    >
+                                      <button
+                                        type="button"
+                                        data-testid="draw-example-prev"
+                                        aria-label="Ví dụ trước"
+                                        disabled={safeExampleIndex === 0}
+                                        onClick={() =>
+                                          setExampleIndex((i) => Math.max(0, i - 1))
+                                        }
+                                      >
+                                        ‹
+                                      </button>
+                                      <span className="karuta-example-counter">
+                                        {String(safeExampleIndex + 1).padStart(2, '0')} / {String(examples.length).padStart(2, '0')}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        data-testid="draw-example-next"
+                                        aria-label="Ví dụ tiếp theo"
+                                        disabled={safeExampleIndex >= examples.length - 1}
+                                        onClick={() =>
+                                          setExampleIndex((i) =>
+                                            Math.min(examples.length - 1, i + 1),
+                                          )
+                                        }
+                                      >
+                                        ›
+                                      </button>
+                                    </div>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="karuta-example-audio"
+                                    aria-label="Nghe câu ví dụ"
+                                    title="Nghe câu ví dụ"
+                                    onClick={() => speakWord(currentExample.sentence)}
+                                  >
+                                    <Icon name="audio" size={13} />
+                                  </button>
+                                  <label className="karuta-furi-toggle">
+                                    <input
+                                      className="jp-check"
+                                      type="checkbox"
+                                      checked={furigana}
+                                      onChange={(e) => setFurigana(e.target.checked)}
+                                    />
+                                    Furigana
+                                  </label>
+                                </div>
                               )}
                             </div>
-                            {firstExample ? (
-                              <>
+                            {currentExample ? (
+                              <div
+                                key={currentExample.id || safeExampleIndex}
+                                className="karuta-example-slide"
+                              >
                                 <p className="karuta-example-jp">
-                                  <RubySentence example={firstExample} furigana={furigana} />
+                                  <RubySentence example={currentExample} furigana={furigana} />
                                 </p>
-                                {(firstExample.translationVi || firstExample.translationEn) && (
+                                {(currentExample.translationVi || currentExample.translationEn) && (
                                   <p
                                     className="karuta-example-gloss"
-                                    lang={firstExample.translationVi ? 'vi' : 'en'}
+                                    lang={currentExample.translationVi ? 'vi' : 'en'}
                                   >
-                                    {firstExample.translationVi || firstExample.translationEn}
+                                    {currentExample.translationVi || currentExample.translationEn}
                                   </p>
                                 )}
-                              </>
+                              </div>
                             ) : (
                               <p className="karuta-example-empty">
                                 {activeDetail ? 'Chưa có câu ví dụ.' : 'Đang tải ví dụ…'}
@@ -706,7 +946,31 @@ export function VocabNewWordDraw({
                 </div>
 
                 <div className="draw-actions">
-                  {phase === 'deck' ? (
+                  {inspecting ? (
+                    <>
+                      <button
+                        type="button"
+                        className="button-primary"
+                        data-testid="draw-inspect-back"
+                        disabled={busy}
+                        onClick={() => openInspect(null)}
+                      >
+                        <Icon name="arrowLeft" size={14} />
+                        Quay lại thẻ đang rút ({daijiActive})
+                      </button>
+                      {inspectedStatus !== 'confirmed' && (
+                        <button
+                          type="button"
+                          className="button-secondary"
+                          data-testid="draw-inspect-confirm"
+                          disabled={busy}
+                          onClick={confirmInspected}
+                        >
+                          {busy ? 'Đang lưu…' : 'Xác nhận học từ này'}
+                        </button>
+                      )}
+                    </>
+                  ) : phase === 'deck' ? (
                     <button
                       type="button"
                       className="button-primary"
@@ -743,14 +1007,25 @@ export function VocabNewWordDraw({
                 </div>
 
                 <div className="draw-shortcuts" aria-hidden="true">
-                  <span><kbd>Space</kbd> Rút thẻ</span>
-                  <span><kbd>Enter</kbd> Xác nhận học</span>
-                  <span><kbd>S</kbd> Để sau</span>
-                  <span><kbd>R</kbd> Phát âm</span>
+                  {inspecting ? (
+                    <>
+                      <span><kbd>Esc</kbd> Quay lại thẻ {daijiActive}</span>
+                      <span><kbd>R</kbd> Phát âm</span>
+                      {examples.length > 1 && <span><kbd>[</kbd><kbd>]</kbd> Đổi ví dụ</span>}
+                    </>
+                  ) : (
+                    <>
+                      <span><kbd>Space</kbd> Rút thẻ</span>
+                      <span><kbd>Enter</kbd> Xác nhận học</span>
+                      <span><kbd>S</kbd> Để sau</span>
+                      <span><kbd>R</kbd> Phát âm</span>
+                      {examples.length > 1 && <span><kbd>[</kbd><kbd>]</kbd> Đổi ví dụ</span>}
+                    </>
+                  )}
                 </div>
               </div>
 
-              {/* Right Zone: Processed Tray */}
+              {/* Right Zone: Processed Tray (Mini Japanese Fuda Slips) */}
               <aside className="draw-tray-zone" aria-label="Các thẻ đã duyệt trong lượt">
                 <div className="draw-zone-head">
                   <span>Đã duyệt ({processedCards.length}/{cards.length})</span>
@@ -758,27 +1033,48 @@ export function VocabNewWordDraw({
                 </div>
                 {processedCards.length > 0 ? (
                   <ul className="draw-tray-list">
-                    {processedCards.map((item) => {
+                    {processedCards.map(({ card: item, cardIdx }) => {
                       const confirmed = statuses[item.id] === 'confirmed';
+                      const isViewing = inspecting && inspectIndex === cardIdx;
                       return (
-                        <li className="draw-tray-item" key={item.id}>
-                          <div className="draw-tray-word">
-                            <strong lang="ja">{item.content.title}</strong>
-                            <small>{item.content.meaningVi || item.content.meaningEn}</small>
-                          </div>
-                          <span
-                            className={`draw-mini-seal ${confirmed ? 'is-confirmed' : 'is-skipped'}`}
-                            title={confirmed ? 'Đã xác nhận học (Beginner 1)' : 'Để sau (Chưa học)'}
+                        <li key={item.id} className="draw-tray-entry">
+                          <button
+                            type="button"
+                            data-testid={`draw-tray-card-${cardIdx}`}
+                            className={`draw-tray-card ${confirmed ? 'is-confirmed' : 'is-skipped'} ${isViewing ? 'is-viewing' : ''}`}
+                            aria-pressed={isViewing}
+                            disabled={busy}
+                            onClick={() => openInspect(cardIdx)}
                           >
-                            {confirmed ? '済' : '未'}
-                          </span>
+                            <span className="draw-tray-meta">
+                              <span className="draw-tray-daiji">{formatCardOrdinal(cardIdx)}</span>
+                              <span className="draw-tray-hint">
+                                {isViewing ? 'Đang xem' : 'Xem lại ↗'}
+                              </span>
+                            </span>
+                            <div className="draw-tray-body">
+                              <div className="draw-tray-word">
+                                <strong lang="ja">{item.content.title}</strong>
+                                {item.content.reading && item.content.reading !== item.content.title && (
+                                  <span className="draw-tray-kana" lang="ja">{item.content.reading}</span>
+                                )}
+                                <small>{item.content.meaningVi || item.content.meaningEn}</small>
+                              </div>
+                              <span
+                                className={`draw-mini-seal ${confirmed ? 'is-confirmed' : 'is-skipped'}`}
+                                title={confirmed ? 'Đã xác nhận học (Beginner 1)' : 'Để sau (Chưa học)'}
+                              >
+                                {confirmed ? '済' : '未'}
+                              </span>
+                            </div>
+                          </button>
                         </li>
                       );
                     })}
                   </ul>
                 ) : (
                   <p className="draw-tray-empty">
-                    Khi bạn xác nhận từng thẻ, từ đó sẽ được đóng dấu <strong>済</strong> và bỏ nhãn “Chưa học”.
+                    Khi bạn xác nhận từng thẻ, từ đó sẽ được đóng dấu <strong>済</strong> và có thể bấm để xem lại bất cứ lúc nào.
                   </p>
                 )}
               </aside>

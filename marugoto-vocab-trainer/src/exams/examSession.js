@@ -33,18 +33,19 @@ function notifyBackendOffline() {
   }
 }
 
-export async function examRequest(path, body, method = 'POST') {
+export async function examRequest(path, body, method = body === undefined ? 'GET' : 'POST') {
   let response;
   for (let retry = 0; retry <= 15; retry++) {
     try {
-      response = await fetch(path, body === undefined ? undefined : {
-        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-      });
+      const init = body === undefined
+        ? (method === 'GET' ? undefined : { method })
+        : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+      response = await fetch(path, init);
     } catch {
       notifyBackendOffline();
       throw new Error('Máy chủ backend đang ngoại tuyến hoặc đang khởi động lại.');
     }
-    if (body !== undefined || response.status !== 503 || !response.headers.has('Retry-After') || retry === 15) break;
+    if (body !== undefined || method !== 'GET' || response.status !== 503 || !response.headers.has('Retry-After') || retry === 15) break;
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
   const data = await response.json().catch(() => ({}));

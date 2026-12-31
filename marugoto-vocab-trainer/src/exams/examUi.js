@@ -8,7 +8,40 @@ function foldSearch(value) {
     .trim();
 }
 
+export const CATEGORY_LABELS = {
+  moji_goi: '文字・語彙',
+  bunpo_dokkai: '文法・読解',
+  writing: '記述',
+};
+
+export const MONDAI_LABELS = {
+  kanji_reading: '漢字読み',
+  orthography: '表記',
+  context_vocab: '文脈規定',
+  paraphrase: '言い換え',
+  grammar_choice: '文の文法',
+  star_order: '★ 並べ替え',
+  text_grammar: '文章の文法',
+  reading_short: '短文読解',
+  reading_medium: '中文読解',
+  info_retrieval: '情報検索',
+  vocab_recall: '語彙記述',
+  conjugation: '活用',
+  writing: '記述',
+};
+
+const KIND_BY_EXPLICIT = {
+  vocab: { tag: '［語彙］', className: 'kind-vocab', label: 'Từ vựng' },
+  grammar: { tag: '［文法］', className: 'kind-grammar', label: 'Ngữ pháp' },
+  reading: { tag: '［読解］', className: 'kind-reading', label: 'Đọc hiểu' },
+  jlpt_mock: { tag: '［模試］', className: 'kind-mock', label: 'Thi thử JLPT' },
+  custom: { tag: '［模擬］', className: 'kind-mock', label: 'Tổng hợp' },
+};
+
 export function classifyExamKind(exam) {
+  if (exam?.examKind && KIND_BY_EXPLICIT[exam.examKind]) {
+    return KIND_BY_EXPLICIT[exam.examKind];
+  }
   const haystack = `${exam?.title || ''} ${exam?.sourceId || ''}`.toLowerCase();
   if (/語彙|từ vựng|tu vung|vocab/.test(haystack)) {
     return { tag: '［語彙］', className: 'kind-vocab', label: 'Từ vựng' };

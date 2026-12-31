@@ -214,7 +214,7 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
         {grammar ? '文法' : effectiveView === 'draw' ? '新語' : effectiveView === 'review' ? '復習' : '語彙'}
         <span className="jp-hero-kanji-sub">{level === 'N5' ? '初級' : '基礎'}</span>
       </span>
-      {(grammar || effectiveView !== 'review') && <div className="catalog-summary"><strong>{totalCount.toLocaleString('vi-VN')}</strong><span>{grammar ? `${noun} · ${activatedCount} đã kích hoạt` : `${noun} · ${due} đến hạn ôn`}</span></div>}</div>
+      {(grammar || effectiveView !== 'review') && <div className="catalog-summary"><strong>{totalCount.toLocaleString('vi-VN')}</strong><span>{grammar ? `${noun} · ${activatedCount} đã kích hoạt · ${unlearnedCount} chưa học` : `${noun} · ${due} đến hạn · ${unlearnedCount} chưa học`}</span></div>}</div>
 
     <div className="workspace-action-bar">
       {effectiveView === 'catalog' ? (
@@ -240,7 +240,7 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
               >
                 <Icon name="cards" size={14} />
                 Bắt đầu từ mới
-                {unlearnedCount > 0 && <span className="vocab-draw-badge">{Math.min(5, unlearnedCount)}</span>}
+                {unlearnedCount > 0 && <span className="vocab-draw-badge" title={`Còn ${unlearnedCount} từ chưa học`}>{unlearnedCount}</span>}
               </button>
             </>
           )}
@@ -323,7 +323,7 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
             >
               <Icon name="cards" size={14} />
               Bắt đầu từ mới
-              {unlearnedCount > 0 && <span className="vocab-draw-badge">{Math.min(5, unlearnedCount)}</span>}
+              {unlearnedCount > 0 && <span className="vocab-draw-badge" title={`Còn ${unlearnedCount} từ chưa học`}>{unlearnedCount}</span>}
             </button>
           </>
         )}
@@ -376,7 +376,7 @@ export function BunproCatalogWorkspace({ onConjugation, kind = 'VOCAB', initialV
                 Thẻ lật Anki
               </button>
             </div>
-            <span className="review-mode-meta">Dùng chung tiến độ SRS · {due} đến hạn</span>
+            <span className="review-mode-meta">Dùng chung tiến độ SRS · {due} đến hạn · {unlearnedCount} chưa học</span>
           </div>
           <div key={vocabReviewMode} className="view-stage">
             <Suspense fallback={<ViewFallback />}>

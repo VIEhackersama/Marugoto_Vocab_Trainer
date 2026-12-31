@@ -6,13 +6,17 @@ import {
   ANKI_FRONT_READING_KEY,
   ANKI_ROUND_LIMIT_KEY,
   ANKI_ROUND_OPTIONS,
+  computeNextAnkiStage,
+  computeNextLegacyTier,
+  computeRoundProgress,
   computeSessionAccuracy,
   describeAnkiRatings,
+  nextRoundStartOnLimitChange,
   normalizeAnkiDirection,
   normalizeRoundLimit,
   summarizeQueueTiers,
 } from '../vocabAnki.js';
-import { VocabExamples, VocabTags } from './BunproVocabDetail.jsx';
+import { toKanjiLesson, VocabExamples, VocabTags } from './BunproVocabDetail.jsx';
 import { Icon } from './Icon.jsx';
 import './vocab-anki.css';
 
@@ -58,6 +62,8 @@ export function VocabAnkiReview({ level, onChanged }) {
   const [queue, setQueue] = useState([]);
   const [totalInitial, setTotalInitial] = useState(0);
   const [reviewed, setReviewed] = useState([]);
+  const [roundStart, setRoundStart] = useState(0);
+  const [inspectIndex, setInspectIndex] = useState(null);
   const [revealed, setRevealed] = useState(false);
   const [direction, setDirection] = useState(() => {
     try {
@@ -95,19 +101,30 @@ export function VocabAnkiReview({ level, onChanged }) {
   const detailVersion = useRef(0);
   const lock = useRef(false);
   const requestId = useRef(null);
+  const liveRevealedRef = useRef(false);
 
-  const roundDone = roundLimit > 0 && reviewed.length >= roundLimit && queue.length > 0;
+  const { roundCount, roundDone, progressMax, progressValue } = computeRoundProgress({
+    reviewedCount: reviewed.length,
+    roundStart,
+    roundLimit,
+    queueLength: queue.length,
+    totalInitial,
+  });
   const card = !roundDone ? queue[0] || null : null;
-  const ratings = describeAnkiRatings(card, intervals);
+  const inspectItem = inspectIndex !== null ? reviewed[inspectIndex] || null : null;
+  const inspecting = Boolean(inspectItem);
+  const activeCard = inspectItem ? inspectItem.baseCard : card;
+  const ratings = describeAnkiRatings(activeCard, intervals, { isRerate: inspecting });
   const tierSummary = useMemo(() => summarizeQueueTiers(queue), [queue]);
   const accuracy = useMemo(() => computeSessionAccuracy(reviewed), [reviewed]);
-  const totalAvailable = reviewed.length + queue.length;
-  const progressMax =
-    roundLimit > 0
-      ? Math.max(1, Math.min(roundLimit, totalAvailable))
-      : Math.max(1, totalInitial || totalAvailable);
-  const progressValue = Math.min(reviewed.length, progressMax);
-  const recentReviewed = useMemo(() => [...reviewed].reverse(), [reviewed]);
+  const indexedReviewed = useMemo(
+    () => reviewed.map((item, idx) => ({ ...item, reviewIndex: idx })),
+    [reviewed]
+  );
+  const roundReviewed = useMemo(() => indexedReviewed.slice(roundStart), [indexedReviewed, roundStart]);
+  const summaryItems = roundReviewed.length > 0 ? roundReviewed : indexedReviewed;
+  const recentReviewed = useMemo(() => [...indexedReviewed].reverse(), [indexedReviewed]);
+  const kanjiLesson = activeCard?.lesson != null ? toKanjiLesson(activeCard.lesson) : '';
 
   useEffect(() => {
     alive.current = true;
@@ -152,7 +169,10 @@ export function VocabAnkiReview({ level, onChanged }) {
     setLoading(true);
     if (resetSummary) {
       setReviewed([]);
+      setRoundStart(0);
       setTotalInitial(0);
+      setInspectIndex(null);
+      liveRevealedRef.current = false;
     }
     try {
       const [cards, intervalData] = await Promise.all([
@@ -176,6 +196,8 @@ export function VocabAnkiReview({ level, onChanged }) {
   useEffect(() => {
     setError('');
     setNotice('');
+    setInspectIndex(null);
+    liveRevealedRef.current = false;
     setRevealed(false);
     setShowExamples(false);
     setDetail(null);
@@ -184,25 +206,55 @@ export function VocabAnkiReview({ level, onChanged }) {
 
   useEffect(() => {
     detailVersion.current++;
-    setRevealed(false);
-    setShowExamples(false);
-    setDetail(null);
-    setDetailLoading(false);
+    if (!inspecting) {
+      setRevealed(false);
+      setShowExamples(false);
+      setDetail(null);
+      setDetailLoading(false);
+    }
     requestId.current = card ? crypto.randomUUID() : null;
   }, [card?.id, card?.revision]);
 
+  function closeInspect() {
+    detailVersion.current++;
+    setInspectIndex(null);
+    setRevealed(liveRevealedRef.current);
+    setShowExamples(false);
+    setDetail(null);
+    setDetailLoading(false);
+  }
+
+  function openInspect(idx) {
+    if (busy) return;
+    if (idx === null || idx === inspectIndex) {
+      closeInspect();
+      return;
+    }
+    if (!reviewed[idx]?.baseCard) return;
+    if (inspectIndex === null) {
+      liveRevealedRef.current = revealed;
+    }
+    detailVersion.current++;
+    setInspectIndex(idx);
+    setRevealed(true);
+    setShowExamples(false);
+    setDetail(null);
+    setDetailLoading(false);
+    setNotice('');
+  }
+
   async function toggleExamples() {
-    if (!card) return;
+    if (!activeCard) return;
     if (showExamples) {
       setShowExamples(false);
       return;
     }
     setShowExamples(true);
-    if (detail?.id === card.id) return;
+    if (detail?.id === activeCard.id) return;
     const currentVersion = ++detailVersion.current;
     setDetailLoading(true);
     try {
-      const data = await api(`/api/bunpro/vocab/entries/${card.id}`);
+      const data = await api(`/api/bunpro/vocab/entries/${activeCard.id}`);
       if (alive.current && currentVersion === detailVersion.current) setDetail(data);
     } catch (e) {
       if (alive.current && currentVersion === detailVersion.current) setError(e.message);
@@ -234,6 +286,7 @@ export function VocabAnkiReview({ level, onChanged }) {
         ...old,
         {
           entryId: currentCard.id,
+          baseCard: currentCard,
           title: currentCard.content.title,
           reading: currentCard.content.reading,
           meaningVi: currentCard.content.meaningVi,
@@ -265,37 +318,123 @@ export function VocabAnkiReview({ level, onChanged }) {
     }
   }
 
+  async function reRateReviewed(idx, newRating) {
+    if (lock.current || busy) return;
+    const target = reviewed[idx];
+    if (!target?.baseCard) return;
+    if (newRating === target.rating) {
+      closeInspect();
+      setNotice(`Giữ nguyên đánh giá ${RATING_LABELS[newRating]} cho "${target.title}".`);
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const nextStage = computeNextAnkiStage(target.baseCard.stage, newRating);
+      if (nextStage !== null) {
+        await api('/api/bunpro/progress/stages', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'VOCAB',
+            entryIds: [target.entryId],
+            stage: nextStage,
+          }),
+        });
+      } else {
+        const nextTier = computeNextLegacyTier(target.baseCard.tier, newRating);
+        await api('/api/bunpro/vocab/tiers', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entryIds: [target.entryId],
+            tier: nextTier,
+          }),
+        });
+      }
+      const refreshed = await api(`/api/bunpro/vocab/entries/${target.entryId}`);
+      if (!alive.current) return;
+      const updatedProgress = {
+        entryId: target.entryId,
+        tier: refreshed.tier,
+        stage: refreshed.stage,
+        dueAt: refreshed.dueAt,
+        reviewCount: refreshed.reviewCount,
+        wrongCount: refreshed.wrongCount,
+        revision: refreshed.revision,
+      };
+      setReviewed((old) =>
+        old.map((item, i) =>
+          i === idx
+            ? { ...item, rating: newRating, progress: updatedProgress }
+            : item
+        )
+      );
+      await onChanged?.(updatedProgress);
+      if (!alive.current) return;
+      closeInspect();
+      setNotice(`Đã đổi "${target.title}" → ${RATING_LABELS[newRating]} (${progressLabel(updatedProgress)}).`);
+    } catch (e) {
+      if (!alive.current) return;
+      setError(e.message);
+    } finally {
+      lock.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
+
+  function handleRate(rating) {
+    if (inspecting) reRateReviewed(inspectIndex, rating);
+    else rate(rating);
+  }
+
   function startNextRound() {
-    setReviewed([]);
-    setTotalInitial(queue.length);
+    setRoundStart(reviewed.length);
+    setInspectIndex(null);
+    liveRevealedRef.current = false;
     setRevealed(false);
     setShowExamples(false);
     setDetail(null);
     setNotice('');
   }
 
+  function selectRoundLimit(opt) {
+    setRoundLimit(opt);
+    setRoundStart((prev) => nextRoundStartOnLimitChange(reviewed.length, prev, opt));
+  }
+
   useEffect(() => {
     function onKeyDown(e) {
-      if (!card || busy || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!activeCard || busy || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      if (inspecting && e.key === 'Escape') {
+        e.preventDefault();
+        closeInspect();
+        return;
+      }
       if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
-        speakWord(card.content.reading || card.content.title);
+        speakWord(activeCard.content.reading || activeCard.content.title);
         return;
       }
       const keyMap = { '1': 'AGAIN', '2': 'HARD', '3': 'GOOD', '4': 'EASY' };
       if (keyMap[e.key]) {
         e.preventDefault();
-        rate(keyMap[e.key]);
+        handleRate(keyMap[e.key]);
         return;
       }
-      if (!revealed) {
-        if (e.code === 'Space' || (e.key === 'Enter' && tag !== 'BUTTON' && tag !== 'A')) {
-          e.preventDefault();
-          setRevealed(true);
-        }
+      if (e.code === 'Space' && tag !== 'BUTTON' && tag !== 'A') {
+        e.preventDefault();
+        setRevealed((prev) => !prev);
+        return;
+      }
+      if (!revealed && e.key === 'Enter' && tag !== 'BUTTON' && tag !== 'A') {
+        e.preventDefault();
+        setRevealed(true);
       }
     }
     window.addEventListener('keydown', onKeyDown);
@@ -337,7 +476,7 @@ export function VocabAnkiReview({ level, onChanged }) {
               type="button"
               data-testid={`anki-limit-${opt === 0 ? 'all' : opt}`}
               aria-pressed={roundLimit === opt}
-              onClick={() => setRoundLimit(opt)}
+              onClick={() => selectRoundLimit(opt)}
             >
               {opt === 0 ? 'Tất cả' : opt}
             </button>
@@ -373,20 +512,49 @@ export function VocabAnkiReview({ level, onChanged }) {
 
       <div className="anki-rail-section anki-rail-grow">
         <div className="anki-rail-heading">
-          <span>Vừa ôn</span>
+          <span>Vừa ôn {recentReviewed.length > 0 ? `(${recentReviewed.length})` : ''}</span>
           <span className="anki-rail-heading-ja jp-motif" aria-hidden="true">履歴</span>
         </div>
         {recentReviewed.length > 0 ? (
-          <ul className="anki-recent-list" aria-label="Từ vừa ôn trong lượt này">
-            {recentReviewed.map((item) => (
-              <li key={`${item.entryId}-${item.progress.revision}`}>
-                <span className="anki-recent-word" lang="ja">{item.title}</span>
-                <span className={`anki-summary-badge rating-${item.rating.toLowerCase()}`}>
-                  {RATING_LABELS[item.rating]}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <p className="anki-recent-caption">Bấm thẻ bất kỳ để xem lại hoặc sửa mức đánh giá.</p>
+            <div className="anki-recent-list" role="list" aria-label="Chồng thẻ vừa ôn trong lượt này">
+              {recentReviewed.map((item) => {
+                const isViewing = inspectIndex === item.reviewIndex;
+                return (
+                  <button
+                    key={`${item.entryId}-${item.reviewIndex}`}
+                    type="button"
+                    role="listitem"
+                    data-testid={`anki-recent-card-${item.reviewIndex}`}
+                    aria-pressed={isViewing}
+                    disabled={busy}
+                    className={`anki-recent-card is-${item.rating.toLowerCase()} ${isViewing ? 'is-viewing' : ''}`}
+                    onClick={() => openInspect(item.reviewIndex)}
+                  >
+                    <div className="anki-recent-meta">
+                      <span className="anki-recent-ordinal">#{String(item.reviewIndex + 1).padStart(2, '0')}</span>
+                      <span className="anki-recent-hint">{isViewing ? 'Đang xem' : 'Sửa lại'}</span>
+                    </div>
+                    <div className="anki-recent-body">
+                      <div className="anki-recent-word-col">
+                        <div className="anki-recent-word-line">
+                          <strong lang="ja">{item.title}</strong>
+                          {item.reading && item.reading !== item.title && (
+                            <span className="anki-recent-kana" lang="ja">{item.reading}</span>
+                          )}
+                        </div>
+                        <small>{item.meaningVi}</small>
+                      </div>
+                      <span className={`anki-summary-badge rating-${item.rating.toLowerCase()}`}>
+                        {RATING_LABELS[item.rating]}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </>
         ) : (
           <p className="anki-recent-empty">
             Các từ bạn đánh giá trong lượt này sẽ hiển thị tại đây.
@@ -397,30 +565,36 @@ export function VocabAnkiReview({ level, onChanged }) {
           <span><kbd>Space</kbd> Lật thẻ</span>
           <span><kbd>1–4</kbd> Đánh giá</span>
           <span><kbd>R</kbd> Phát âm</span>
+          {inspecting && <span><kbd>Esc</kbd> Quay lại</span>}
         </div>
       </div>
     </aside>
   );
 
   const ratingsButtons = (
-    <div className="anki-ratings" role="group" aria-label="Đánh giá mức nhớ">
-      {ratings.map((item) => (
-        <button
-          key={item.rating}
-          type="button"
-          data-testid={`anki-rate-${item.rating.toLowerCase()}`}
-          className={`anki-rate-btn rating-${item.rating.toLowerCase()}`}
-          disabled={busy}
-          onClick={() => rate(item.rating)}
-        >
-          <span className="anki-rate-top">
-            <span>{item.label}</span>
-            <kbd>{item.key}</kbd>
-          </span>
-          <span className="anki-rate-hint">{item.hint}</span>
-          {item.stageText && <span className="anki-rate-stage">{item.stageText}</span>}
-        </button>
-      ))}
+    <div className="anki-ratings" role="group" aria-label={inspecting ? 'Sửa đánh giá mức nhớ' : 'Đánh giá mức nhớ'}>
+      {ratings.map((item) => {
+        const isCurrent = inspecting && inspectItem.rating === item.rating;
+        return (
+          <button
+            key={item.rating}
+            type="button"
+            data-testid={`anki-rate-${item.rating.toLowerCase()}`}
+            aria-pressed={inspecting ? isCurrent : undefined}
+            className={`anki-rate-btn rating-${item.rating.toLowerCase()} ${isCurrent ? 'is-current' : ''}`}
+            disabled={busy}
+            onClick={() => handleRate(item.rating)}
+          >
+            <span className="anki-rate-top">
+              <span>{item.label}</span>
+              <kbd>{item.key}</kbd>
+            </span>
+            <span className="anki-rate-hint">{item.hint}</span>
+            {item.stageText && <span className="anki-rate-stage">{item.stageText}</span>}
+            {isCurrent && <span className="anki-rate-current">Đang chọn</span>}
+          </button>
+        );
+      })}
     </div>
   );
 
@@ -450,80 +624,96 @@ export function VocabAnkiReview({ level, onChanged }) {
       ) : (
         <div className="anki-desk">
           <progress aria-label="Tiến độ lượt ôn Anki" value={progressValue} max={progressMax} />
-          <div className="anki-stage">
+          <div className={`anki-stage ${activeCard ? 'has-fuda' : ''}`}>
             <AnkiSumieVignettes />
-            <div className="jp-shiori is-hanko jp-motif" aria-hidden="true" />
-            <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
-            <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
-            <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
-            <span className="jp-tonbo br jp-motif" aria-hidden="true" />
-            <div className="jp-tategaki jp-motif anki-tategaki" aria-hidden="true">暗記カード・復習</div>
 
-            {!card ? (
-              <div className="anki-empty anki-summary" style={{ position: 'relative', zIndex: 1 }}>
-                <h2>
-                  {roundDone
-                    ? `Hoàn thành lượt ${reviewed.length} thẻ`
-                    : reviewed.length > 0
-                      ? 'Đã xong lượt ôn Anki'
-                      : 'Đã hết từ đến hạn'}
-                </h2>
-                <p data-testid="anki-empty-status" role="status">
-                  {roundDone
-                    ? `Còn ${queue.length} từ ${level} đang chờ ôn. Nghỉ ngắn hoặc tiếp tục lượt mới ngay.`
-                    : nextDueAt
-                      ? `Từ ${level} tiếp theo đến hạn lúc ${formatDue.format(new Date(nextDueAt))}.`
-                      : `Chưa có từ ${level} nào đang đến hạn ôn.`}
-                </p>
-                {reviewed.length > 0 && (
-                  <ul className="cloze-summary" data-testid="anki-summary">
-                    {reviewed.map((item) => (
-                      <li key={`${item.entryId}-${item.progress.revision}`}>
-                        <span lang="ja">
-                          {item.title}
-                          {item.reading && item.reading !== item.title ? `（${item.reading}）` : ''}
-                        </span>
-                        <span>{item.meaningVi}</span>
-                        <span className={`anki-summary-badge rating-${item.rating.toLowerCase()}`}>
-                          {RATING_LABELS[item.rating]}
-                        </span>
-                        <small>
-                          {item.progress.dueAt
-                            ? formatDue.format(new Date(item.progress.dueAt))
-                            : progressLabel(item.progress)}
-                        </small>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <div className="anki-empty-actions">
-                  {roundDone && (
-                    <button type="button" className="button-primary" disabled={busy} onClick={startNextRound}>
-                      Ôn tiếp lượt mới
-                    </button>
+            {!activeCard ? (
+              <>
+                <div className="jp-shiori is-hanko jp-motif" aria-hidden="true" />
+                <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
+                <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
+                <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
+                <span className="jp-tonbo br jp-motif" aria-hidden="true" />
+                <div className="jp-tategaki jp-motif anki-tategaki" aria-hidden="true">暗記カード・復習</div>
+
+                <div className="anki-empty anki-summary" style={{ position: 'relative', zIndex: 1 }}>
+                  <h2>
+                    {roundDone
+                      ? `Hoàn thành lượt ${summaryItems.length} thẻ`
+                      : summaryItems.length > 0
+                        ? 'Đã xong lượt ôn Anki'
+                        : 'Đã hết từ đến hạn'}
+                  </h2>
+                  <p data-testid="anki-empty-status" role="status">
+                    {roundDone
+                      ? `Còn ${queue.length} từ ${level} đang chờ ôn. Nghỉ ngắn, bấm thẻ bên dưới để sửa đánh giá, hoặc tiếp tục lượt mới ngay.`
+                      : nextDueAt
+                        ? `Từ ${level} tiếp theo đến hạn lúc ${formatDue.format(new Date(nextDueAt))}.`
+                        : `Chưa có từ ${level} nào đang đến hạn ôn.`}
+                  </p>
+                  {summaryItems.length > 0 && (
+                    <ul className="anki-summary-list" data-testid="anki-summary">
+                      {summaryItems.map((item) => (
+                        <li key={`${item.entryId}-${item.reviewIndex}`}>
+                          <button
+                            type="button"
+                            className="anki-summary-row-btn"
+                            disabled={busy}
+                            onClick={() => openInspect(item.reviewIndex)}
+                          >
+                            <span className="anki-summary-term" lang="ja">
+                              {item.title}
+                              {item.reading && item.reading !== item.title ? `（${item.reading}）` : ''}
+                            </span>
+                            <span className="anki-summary-meaning">{item.meaningVi}</span>
+                            <span className={`anki-summary-badge rating-${item.rating.toLowerCase()}`}>
+                              {RATING_LABELS[item.rating]}
+                            </span>
+                            <small className="anki-summary-due">
+                              {item.progress.dueAt
+                                ? formatDue.format(new Date(item.progress.dueAt))
+                                : progressLabel(item.progress)}
+                            </small>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   )}
-                  <button type="button" className="button-secondary" disabled={busy} onClick={() => load(true)}>
-                    Kiểm tra từ đến hạn
-                  </button>
+                  <div className="anki-empty-actions">
+                    {roundDone && (
+                      <button type="button" className="button-primary" disabled={busy} onClick={startNextRound}>
+                        Ôn tiếp lượt mới
+                      </button>
+                    )}
+                    <button type="button" className="button-secondary" disabled={busy} onClick={() => load(true)}>
+                      Kiểm tra từ đến hạn
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </>
             ) : (
-              <div key={card.id} className="anki-card-enter">
+              <div className="anki-card-stage">
                 <div className="anki-toolbar">
                   <div className="anki-toolbar-meta">
-                    <span>
-                      {roundLimit > 0
-                        ? `${String(Math.min(reviewed.length + 1, progressMax)).padStart(2, '0')} / ${String(progressMax).padStart(2, '0')}`
-                        : `Còn ${queue.length}`}
-                    </span>
-                    <span className="anki-toolbar-sep">·</span>
-                    <span>{level}</span>
-                    <span className="anki-toolbar-sep">·</span>
-                    <span>{progressLabel(card)}</span>
-                    {card.lesson != null && (
+                    {inspecting ? (
                       <>
+                        <span className="anki-toolbar-mode">Đang xem lại thẻ vừa ôn</span>
                         <span className="anki-toolbar-sep">·</span>
-                        <span>Lesson {String(card.lesson).padStart(2, '0')}</span>
+                        <span>{level}</span>
+                        <span className="anki-toolbar-sep">·</span>
+                        <span>Từ mức gốc: {progressLabel(activeCard)}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          {roundLimit > 0
+                            ? `${String(Math.min(roundCount + 1, progressMax)).padStart(2, '0')} / ${String(progressMax).padStart(2, '0')}`
+                            : `Còn ${queue.length}`}
+                        </span>
+                        <span className="anki-toolbar-sep">·</span>
+                        <span>{level}</span>
+                        <span className="anki-toolbar-sep">·</span>
+                        <span>{progressLabel(activeCard)}</span>
                       </>
                     )}
                   </div>
@@ -545,7 +735,7 @@ export function VocabAnkiReview({ level, onChanged }) {
                       disabled={busy}
                       onChange={(e) => {
                         setDirection(normalizeAnkiDirection(e.target.value));
-                        setRevealed(false);
+                        if (!inspecting) setRevealed(false);
                       }}
                     >
                       <option value="JP_TO_VI">Nhật → Việt</option>
@@ -554,104 +744,171 @@ export function VocabAnkiReview({ level, onChanged }) {
                   </div>
                 </div>
 
-                <div className={`anki-front ${revealed ? 'is-compact' : 'is-clickable'}`} onClick={handleFrontClick}>
-                  {direction === 'JP_TO_VI' ? (
-                    <>
-                      <div className="anki-word-row">
-                        <h2 className="anki-term-jp" lang="ja" data-testid="anki-front-prompt">
-                          {card.content.title}
-                        </h2>
+                <div className="anki-stage-center">
+                  <article
+                    key={inspecting ? `inspect-${inspectIndex}-${activeCard.id}` : activeCard.id}
+                    className={`anki-fuda ${revealed ? 'is-open' : ''} ${inspecting ? 'is-inspecting is-recall-in' : 'is-deal-in'}`}
+                    data-testid="anki-fuda"
+                  >
+                    <div className="anki-fuda-frame" aria-hidden="true" />
+                    <div className="jp-shiori is-hanko jp-motif" aria-hidden="true" />
+                    <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
+                    <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
+                    <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
+                    <span className="jp-tonbo br jp-motif" aria-hidden="true" />
+                    <div className="jp-tategaki jp-motif anki-fuda-tategaki" aria-hidden="true">
+                      {`暗記札・${level}`}
+                    </div>
+
+                    <div className="anki-fuda-head">
+                      <span className="anki-fuda-badge">
+                        <b>
+                          {inspecting
+                            ? `#${String(inspectIndex + 1).padStart(2, '0')}`
+                            : roundLimit > 0
+                              ? `${String(Math.min(roundCount + 1, progressMax)).padStart(2, '0')} / ${String(progressMax).padStart(2, '0')}`
+                              : `Còn ${queue.length}`}
+                        </b>
+                        <span className="anki-fuda-stage">{progressLabel(activeCard)}</span>
+                        {inspecting && (
+                          <span className={`anki-inspect-tag rating-${inspectItem.rating.toLowerCase()}`}>
+                            Đã chấm: {RATING_LABELS[inspectItem.rating]} → {progressLabel(inspectItem.progress)}
+                          </span>
+                        )}
+                      </span>
+                      {activeCard.lesson != null && (
+                        <span>
+                          Lesson {String(activeCard.lesson).padStart(2, '0')}
+                          {kanjiLesson && <span className="jp-motif" lang="ja"> · 第{kanjiLesson}課</span>}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className={`anki-front ${revealed ? 'is-compact' : 'is-clickable'}`} onClick={handleFrontClick}>
+                      {direction === 'JP_TO_VI' ? (
+                        <>
+                          <h2 className="anki-term-jp" lang="ja" data-testid="anki-front-prompt">
+                            {activeCard.content.title}
+                          </h2>
+                          {showFrontReading && activeCard.content.reading && activeCard.content.reading !== activeCard.content.title && (
+                            <p className="anki-front-reading" lang="ja">{activeCard.content.reading}</p>
+                          )}
+                          {!revealed && (
+                            <button
+                              type="button"
+                              className="anki-audio-btn anki-audio-pill"
+                              aria-label="Nghe phát âm"
+                              title="Nghe phát âm (R)"
+                              onClick={() => speakWord(activeCard.content.reading || activeCard.content.title)}
+                            >
+                              <Icon name="audio" size={14} />
+                              <span>Phát âm</span>
+                              <kbd>R</kbd>
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <h2 className="anki-term-vi" data-testid="anki-front-prompt">
+                            {activeCard.content.meaningVi}
+                          </h2>
+                          {activeCard.content.meaningEn && (
+                            <p className="anki-front-en" lang="en">{activeCard.content.meaningEn}</p>
+                          )}
+                        </>
+                      )}
+                    </div>
+
+                    <div
+                      id={`anki-back-${activeCard.id}`}
+                      className={`anki-answer-collapse ${revealed ? 'is-open' : ''}`}
+                      aria-hidden={!revealed}
+                      inert={!revealed ? true : undefined}
+                    >
+                      <div className="anki-answer-clip">
+                        <div className="anki-back" data-testid="anki-back">
+                          <div className="anki-answer-head">
+                            <p className="anki-answer-jp" lang="ja">{activeCard.content.title}</p>
+                            {activeCard.content.reading && activeCard.content.reading !== activeCard.content.title && (
+                              <p className="anki-answer-reading" lang="ja">{activeCard.content.reading}</p>
+                            )}
+                            <button
+                              type="button"
+                              className="anki-audio-btn"
+                              aria-label="Nghe phát âm đáp án"
+                              title="Nghe phát âm (R)"
+                              onClick={() => speakWord(activeCard.content.reading || activeCard.content.title)}
+                            >
+                              <Icon name="audio" size={15} />
+                            </button>
+                          </div>
+                          {!!activeCard.partsOfSpeech?.length && <VocabTags tags={activeCard.partsOfSpeech} />}
+                          <div className="anki-hanko-rule" aria-hidden="true" />
+                          <p className="anki-meaning-vi">{activeCard.content.meaningVi}</p>
+                          {activeCard.content.meaningEn && <p className="anki-meaning-en" lang="en">{activeCard.content.meaningEn}</p>}
+
+                          {activeCard.exampleCount > 0 && (
+                            <div className="anki-extra-actions">
+                              <button type="button" className="text-button" disabled={busy} onClick={toggleExamples}>
+                                {showExamples ? 'Ẩn ví dụ' : `Xem ví dụ (${activeCard.exampleCount})`}
+                              </button>
+                            </div>
+                          )}
+
+                          {showExamples && (
+                            <div className="anki-examples-wrap">
+                              {detailLoading ? (
+                                <p className="catalog-coverage" role="status">Đang tải ví dụ…</p>
+                              ) : detail?.content?.vocab ? (
+                                <VocabExamples data={detail.content.vocab} />
+                              ) : (
+                                <p className="catalog-coverage">Chưa tải được ví dụ.</p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+
+                  <div className={`anki-action-dock ${revealed ? 'is-open' : ''}`}>
+                    <div className="anki-reveal-bar">
+                      <div className="anki-reveal-row">
+                        {inspecting && (
+                          <button
+                            type="button"
+                            className="button-secondary anki-return-btn"
+                            data-testid="anki-return-live"
+                            disabled={busy}
+                            onClick={closeInspect}
+                          >
+                            ← Quay lại phiên ôn <kbd>Esc</kbd>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          className="anki-audio-btn"
-                          aria-label="Nghe phát âm"
-                          title="Nghe phát âm (R)"
-                          onClick={() => speakWord(card.content.reading || card.content.title)}
+                          className={`${revealed ? 'button-secondary' : 'button-primary'} anki-reveal-btn`}
+                          data-testid={revealed ? 'anki-hide' : 'anki-reveal'}
+                          aria-expanded={revealed}
+                          aria-controls={`anki-back-${activeCard.id}`}
+                          disabled={busy}
+                          onClick={() => setRevealed((prev) => !prev)}
                         >
-                          <Icon name="audio" size={16} />
+                          {revealed ? 'Ẩn đáp án' : 'Hiện đáp án'}
                         </button>
                       </div>
-                      {showFrontReading && card.content.reading && card.content.reading !== card.content.title && (
-                        <p className="anki-front-reading" lang="ja">{card.content.reading}</p>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <h2 className="anki-term-vi" data-testid="anki-front-prompt">
-                        {card.content.meaningVi}
-                      </h2>
-                      {card.content.meaningEn && (
-                        <p className="anki-front-en" lang="en">{card.content.meaningEn}</p>
-                      )}
-                    </>
-                  )}
-                  {!revealed && (
-                    <span className="anki-front-meta">
-                      {card.exampleCount > 0 ? `${card.exampleCount} ví dụ` : 'Chưa có ví dụ'}
-                    </span>
-                  )}
-                </div>
-
-                {!revealed ? (
-                  <div className="anki-reveal-bar">
-                    <button
-                      type="button"
-                      className="button-primary anki-reveal-btn"
-                      data-testid="anki-reveal"
-                      disabled={busy}
-                      onClick={() => setRevealed(true)}
-                    >
-                      Hiện đáp án
-                    </button>
-                    <span className="anki-shortcut-note">Nhấn Space/Enter để lật thẻ · Phím 1–4 để đánh giá ngay</span>
-                    {ratingsButtons}
-                  </div>
-                ) : (
-                  <div className="anki-back" data-testid="anki-back">
-                    <div className="anki-answer-head">
-                      <p className="anki-answer-jp" lang="ja">{card.content.title}</p>
-                      {card.content.reading && card.content.reading !== card.content.title && (
-                        <p className="anki-answer-reading" lang="ja">{card.content.reading}</p>
-                      )}
-                      <button
-                        type="button"
-                        className="anki-audio-btn"
-                        aria-label="Nghe phát âm đáp án"
-                        title="Nghe phát âm (R)"
-                        onClick={() => speakWord(card.content.reading || card.content.title)}
-                      >
-                        <Icon name="audio" size={15} />
-                      </button>
+                      <span className="anki-shortcut-note">
+                        {inspecting
+                          ? 'Chọn mức 1–4 bên dưới để sửa lại kết quả SRS · Esc để quay lại'
+                          : revealed
+                            ? 'Nhấn Space để thu gọn · Phím 1–4 để đánh giá nhanh'
+                            : 'Nhấn Space/Enter để lật thẻ · Phím 1–4 để đánh giá ngay'}
+                      </span>
                     </div>
-                    {!!card.partsOfSpeech?.length && <VocabTags tags={card.partsOfSpeech} />}
-                    <div className="anki-hanko-rule" aria-hidden="true" />
-                    <p className="anki-meaning-vi">{card.content.meaningVi}</p>
-                    {card.content.meaningEn && <p className="anki-meaning-en" lang="en">{card.content.meaningEn}</p>}
 
                     {ratingsButtons}
-
-                    {card.exampleCount > 0 && (
-                      <div className="anki-extra-actions">
-                        <button type="button" className="text-button" disabled={busy} onClick={toggleExamples}>
-                          {showExamples ? 'Ẩn ví dụ' : `Xem ví dụ (${card.exampleCount})`}
-                        </button>
-                        <span className="anki-shortcut-note">Phím 1–4 để đánh giá nhanh</span>
-                      </div>
-                    )}
-
-                    {showExamples && (
-                      <div className="anki-examples-wrap">
-                        {detailLoading ? (
-                          <p className="catalog-coverage" role="status">Đang tải ví dụ…</p>
-                        ) : detail?.content?.vocab ? (
-                          <VocabExamples data={detail.content.vocab} />
-                        ) : (
-                          <p className="catalog-coverage">Chưa tải được ví dụ.</p>
-                        )}
-                      </div>
-                    )}
                   </div>
-                )}
+                </div>
               </div>
             )}
           </div>

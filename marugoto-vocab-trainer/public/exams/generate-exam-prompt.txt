@@ -1,46 +1,93 @@
-Hãy tạo một đề kiểm tra tiếng Nhật để import trực tiếp vào Marugoto Vocab Trainer.
+Hãy tạo một đề kiểm tra tiếng Nhật để import trực tiếp vào Marugoto Vocab Trainer (ưu tiên schemaVersion 2 chuẩn JLPT; schemaVersion 1 vẫn được hỗ trợ cho đề cũ).
 
-Yêu cầu của tôi: [ĐIỀN trình độ, nội dung đã học, số câu, độ khó, thời lượng và mục tiêu; ghi rõ kiểm tra từ vựng hay ngữ pháp].
+Yêu cầu của tôi: [ĐIỀN trình độ N5/N4, phạm vi learned/lessons/full, số câu, độ khó, thời lượng và mục tiêu; ghi rõ thi thử JLPT, từ vựng hay ngữ pháp].
 
-Chỉ trả về nội dung một file JSON UTF-8 hợp lệ, không dùng code fence, không thêm văn bản ngoài JSON. Chọn ID mới có ý nghĩa cho mỗi đề. Tuân thủ Marugoto Exam JSON schemaVersion 1 dưới đây. Không tạo DOCX/PDF. Không gọi API.
+Chỉ trả về nội dung một file JSON UTF-8 hợp lệ, không dùng code fence, không thêm văn bản ngoài JSON. Chọn ID mới có ý nghĩa cho mỗi đề. Không tạo DOCX/PDF. Không gọi API.
 
-CẤU TRÚC
+CẤU TRÚC SCHEMA v2 (HỖ TRỢ MEDIA, GẠCH CHÂN, ★ 並べ替え & MỤC TIÊU BUNPRO)
 {
-  "schemaVersion": 1,
-  "id": "n5-test-001",
-  "title": "日本語テスト",
+  "schemaVersion": 2,
+  "id": "jlpt-n5-mock-001",
+  "title": "JLPT N5 模擬試験 01",
   "description": "Mô tả ngắn",
-  "timeLimitMinutes": 30,
-  "sections": [{
-    "id": "grammar",
-    "title": "文法・記述",
-    "questions": [
-      {
-        "id": "q1",
-        "type": "single_choice",
-        "prompt": "学校（　）日本語を勉強します。",
-        "options": [{"id":"a","text":"で"},{"id":"b","text":"に"},{"id":"c","text":"を"}],
-        "correctOptionId": "a",
-        "points": 1,
-        "explanation": "で chỉ nơi diễn ra hoạt động."
-      },
-      {
-        "id": "q2",
-        "type": "fill_blank",
-        "prompt": "バス{{b1}}学校{{b2}}行きます。",
-        "blanks": [{"id":"b1","acceptedAnswers":["で"],"points":1},{"id":"b2","acceptedAnswers":["に","へ"],"points":1}],
-        "explanation": "で chỉ phương tiện; に hoặc へ chỉ đích đến."
-      },
-      {
-        "id": "q3",
-        "type": "essay",
-        "prompt": "あなたのことを三つの文で書いてください。",
-        "modelAnswer": "私はアンです。学生です。ベトナム人です。",
-        "explanation": "Mẫu tham khảo, không phải đáp án duy nhất. Dùng ～は～です; không tự cho điểm câu này."
-      }
-    ]
-  }]
+  "timeLimitMinutes": 35,
+  "level": "N5",
+  "examKind": "jlpt_mock",
+  "scope": { "mode": "full", "level": "N5" },
+  "sections": [
+    {
+      "id": "moji-goi",
+      "title": "文字・語彙",
+      "category": "moji_goi",
+      "questions": [
+        {
+          "id": "q1",
+          "type": "single_choice",
+          "mondai": "kanji_reading",
+          "difficulty": "contextual",
+          "targets": [{ "kind": "VOCAB", "surface": "旅行", "reading": "りょこう", "lesson": 1 }],
+          "prompt": [{"text": "らいしゅう、"}, {"text": "旅行", "underline": true}, {"text": "にいきます。"}],
+          "options": [{"id":"a","text":"りょこう"},{"id":"b","text":"りょうこう"},{"id":"c","text":"りょこ"},{"id":"d","text":"りこう"}],
+          "correctOptionId": "a",
+          "points": 1,
+          "explanation": "旅行＝りょこう (du lịch). Chú ý âm ghép りょ và trường âm こう."
+        }
+      ]
+    },
+    {
+      "id": "bunpo-dokkai",
+      "title": "文法・読解",
+      "category": "bunpo_dokkai",
+      "media": [
+        {
+          "kind": "notice",
+          "title": "図書館のお知らせ",
+          "fields": [{"label": "時間", "value": "9:00 ～ 17:00"}, {"label": "休み", "value": "月曜日"}]
+        },
+        {
+          "kind": "table",
+          "caption": "バス時刻表",
+          "headers": ["便", "駅発", "大学着"],
+          "rows": [["1", "8:10", "8:30"], ["2", "8:40", "9:00"]],
+          "note": "※日曜日は休みです。"
+        }
+      ],
+      "questions": [
+        {
+          "id": "q2",
+          "type": "single_choice",
+          "mondai": "star_order",
+          "difficulty": "trap",
+          "prompt": [{"text": "わたしは　＿＿　＿＿　"}, {"text": "★", "star": true}, {"text": "　＿＿　います。"}],
+          "options": [{"id":"a","text":"で"},{"id":"b","text":"を"},{"id":"c","text":"きょうしつ"},{"id":"d","text":"本"}],
+          "correctOptionId": "d",
+          "points": 1,
+          "explanation": "Thứ tự đúng: きょうしつ → で → 本 → を (đọc sách ở lớp học). Ô ★ là 本."
+        },
+        {
+          "id": "q3",
+          "type": "fill_blank",
+          "prompt": "バス{{b1}}学校{{b2}}行きます。",
+          "blanks": [{"id":"b1","acceptedAnswers":["で"],"points":1},{"id":"b2","acceptedAnswers":["に","へ"],"points":1}],
+          "explanation": "で chỉ phương tiện; に hoặc へ chỉ đích đến."
+        },
+        {
+          "id": "q4",
+          "type": "essay",
+          "prompt": "あなたのことを三つの文で書いてください。",
+          "modelAnswer": "私はアンです。学生です。ベトナム人です。",
+          "explanation": "Mẫu tham khảo, không phải đáp án duy nhất. Dùng ～は～です; không tự cho điểm câu này."
+        }
+      ]
+    }
+  ]
 }
+
+MEDIA HỖ TRỢ TRONG v2 (đặt ở section.media, question.media hoặc option.media)
+- notice: khung thông báo/tờ rơi/biển hiệu (title, subtitle, body, fields: [{label, value}], footer). Không dùng AI tạo ảnh có chữ Nhật.
+- table: bảng lịch trình/giờ tàu/bảng giá (caption, headers, rows 1..30 hàng × 1..8 cột đồng nhất, note).
+- svg: sơ đồ vị trí, bản đồ chỉ đường, mặt đồng hồ, lịch tuần inline SVG (bắt buộc có viewBox, <= 64000 ký tự, chỉ dùng thẻ hình học cơ bản; cấm <script>, <foreignObject>, on*, URL ngoài).
+- image: ảnh minh họa không chứa chữ Nhật, src phải là /exams/assets/<exam-id>/<file>.(png|jpg|jpeg|webp|svg) hoặc data:image/(png|jpeg|webp);base64,...
 
 ĐỀ TẬP TRUNG TỪ VỰNG — QUY TẮC BẮT BUỘC
 - Với đề tập trung từ vựng, mỗi câu phải có promptTranslationEn: một chuỗi dịch tiếng Anh đầy đủ toàn bộ câu/ngữ cảnh và yêu cầu trả lời trong prompt. Đây là hỗ trợ hiểu đề, không phải chỉ dịch riêng từ đích hoặc lời giải sau khi chấm.
@@ -49,42 +96,25 @@ CẤU TRÚC
 - Phải kết hợp single_choice và fill_blank tự nhớ từ rồi nhập kana; không ra đề từ vựng toàn trắc nghiệm. Tỷ lệ theo yêu cầu số câu và mục tiêu, nhưng cả hai dạng đều phải xuất hiện.
 - Với fill_blank yêu cầu điền kana, luôn cung cấp gợi ý nghĩa tiếng Anh trong promptTranslationEn, ngoài bản dịch đầy đủ của ngữ cảnh/yêu cầu nếu có. Đây là bài nhớ lại từ tiếng Nhật từ nghĩa, không phải chỉ đọc lại chữ Hán đã in.
 - Bỏ hoàn toàn từ tiếng Nhật đích trong ngoặc hoặc dấu trích dẫn như 「歩く」, (歩く), （歩く）, và không chuyển nó sang chỗ khác trong prompt, promptTranslationEn hay passage liên quan. Không in kanji, kana, romaji, một phần từ, token reading/furigana hoặc chữ đầu làm gợi ý cho đáp án. Nếu có câu ngữ cảnh, thay toàn bộ từ đích bằng placeholder; không để nguyên từ đích trong câu rồi hỏi lại cách đọc.
-- Mẫu đúng: prompt chỉ có yêu cầu ghi kana và {{reading}}, promptTranslationEn là "to walk; to go on foot. Write one Japanese verb in hiragana (dictionary form).". Không viết "「歩く」の読み方を…" hoặc "Write the reading of 歩く". Với từ vay mượn, ghi rõ nếu yêu cầu katakana. Từ vốn viết bằng kana vẫn dùng được nếu chỉ cho nghĩa tiếng Anh, không in sẵn đáp án để chép lại.
-- Gợi ý tiếng Anh phải đủ rõ để xác định nghĩa và dạng cần nhập, chẳng hạn nghĩa cụ thể của từ nhiều nghĩa, danh từ hay động từ ở dạng từ điển. Nếu nhiều từ đã học đều phù hợp, làm rõ ngữ cảnh hoặc liệt kê đầy đủ đáp án kana hợp lệ trong acceptedAnswers; không dùng kanji đích để giải quyết sự mơ hồ. Không thêm romaji/kanji hoặc lỗi chính tả để nới chấm.
-- Bản dịch không được chứa cách đọc kana/romaji hay ký hiệu chỉ đáp án đúng. Nếu bản dịch đầy đủ làm lộ đáp án của câu chọn nghĩa, đổi sang dạng chọn cách đọc/chọn từ Nhật theo nghĩa hoặc tự điền kana; không cắt mất bản dịch để giữ câu chọn nghĩa đó. Không coi điểm của dạng được hỗ trợ nghĩa là phép đo độc lập về khả năng tự nhớ nghĩa.
+- Mẫu đúng: prompt chỉ có yêu cầu ghi kana và {{reading}}, promptTranslationEn là "to walk; to go on foot. Write one Japanese verb in hiragana (dictionary form).". Với từ vay mượn, ghi rõ nếu yêu cầu katakana.
+- Gợi ý tiếng Anh phải đủ rõ để xác định nghĩa và dạng cần nhập. Nếu nhiều từ đã học đều phù hợp, làm rõ ngữ cảnh hoặc liệt kê đầy đủ đáp án kana hợp lệ trong acceptedAnswers; không dùng kanji đích để giải quyết sự mơ hồ.
+- Bản dịch không được chứa cách đọc kana/romaji hay ký hiệu chỉ đáp án đúng.
 - Với đề tập trung ngữ pháp, không tự áp dụng yêu cầu bản dịch tiếng Anh; chỉ thêm khi người dùng yêu cầu hoặc cần hỗ trợ đã được thống nhất.
 
-VÍ DỤ CÂU NHỚ TỪ VÀ TỰ ĐIỀN KANA TRONG ĐỀ TỪ VỰNG
-{
-  "id": "kana-q1",
-  "type": "fill_blank",
-  "prompt": "ひらがなで書いてください。\n{{reading}}",
-  "promptTranslationEn": "to walk; to go on foot. Write one Japanese verb in hiragana (dictionary form).",
-  "blanks": [{"id":"reading","acceptedAnswers":["あるく"],"points":1}],
-  "explanation": "歩く＝あるく: đi bộ. Cần nhớ lại toàn bộ từ từ gợi ý tiếng Anh; phân biệt với 走る＝はしる: chạy."
-}
-Đề mẫu đầy đủ có cả hai dạng nằm trong vocab-template.json.
+PHONG CÁCH CÂU HỎI & CHỐNG QUÁ DỄ
+- Ưu tiên tỷ lệ độ khó: ~25% basic (nhận biết chuẩn), ~50% contextual (ngữ cảnh/hội thoại A–B), ~25% trap (bẫy dễ nhầm của đúng cấp độ).
+- Cân bằng đáp án đúng giữa A/B/C/D (không vị trí nào vượt quá 45%, không lặp cùng 1 đáp án >= 4 câu liên tiếp).
+- Đáp án nhiễu phải cùng từ loại, cùng trường nghĩa và có độ dài tương đương đáp án đúng (không để đáp án đúng dài nổi bật).
+- Dùng {"text":"...", "underline": true} cho từ gạch chân ở các dạng kanji_reading, orthography, paraphrase. TUYỆT ĐỐI KHÔNG gắn reading vào token gạch chân đang kiểm tra cách đọc hoặc chữ viết.
+- Không sinh trường instructions ở cấp đề hoặc cấp phần. Giữ tiêu đề phần ngắn gọn ("文字・語彙", "文法・読解").
+- Dùng token {"text":"...", "reading":"..."} cho kanji vượt phạm vi đã học. Không nhập HTML/Markdown; xuống dòng bằng \n.
 
-PHONG CÁCH CÂU HỎI
-- Viết theo phong cách một đề thi tiếng Nhật thực tế: ngữ liệu tự nhiên, câu dẫn ngắn gọn, chỉ giữ thông tin cần thiết. Ưu tiên tiếng Nhật cho đoạn đọc, câu hỏi và lựa chọn, với từ vựng phù hợp phạm vi người học. Không cần thêm tình huống hay lời dẫn tiếng Việt cho mọi câu.
-- Hoàn toàn cho phép bài chỉ yêu cầu chọn đáp án đúng nhất, chọn từ/dạng từ phù hợp hoặc điền vào câu tiếng Nhật. Ví dụ có thể chỉ là "学校（　）日本語を勉強します。" kèm các lựa chọn; không bắt buộc hỏi "vì sao" hay yêu cầu phân tích ở mỗi câu.
-- Hạn chế câu hỏi có đáp án quá dễ suy ra từ cách diễn đạt, như "vì sao lại dùng xxx" rồi nêu ngay chức năng của xxx, chỉ đích danh cấu trúc phải dùng. Riêng bản dịch tiếng Anh của đề từ vựng là hỗ trợ bắt buộc theo quy tắc ở trên; chọn dạng câu phù hợp để không lộ cách đọc/đáp án. Không viết lời dẫn dài để dẫn người học đến đáp án.
-- Câu hỏi "なぜ／どうして／vì sao" vẫn phù hợp trong đọc hiểu nếu thực sự cần hiểu/suy luận từ ngữ liệu; tránh kiểu hỏi lý thuyết ngữ pháp khiến lựa chọn đúng hiển nhiên chỉ nhờ câu dẫn.
-- Khi có đoạn đọc, dùng passage cho văn bản chung, prompt cho câu hỏi liên quan và options/blanks cho câu trả lời. Với câu ngữ pháp độc lập, prompt có thể chỉ là câu có chỗ trống; không cần tạo một đoạn đọc giả để đủ khuôn.
-- Không sinh trường instructions ở cấp đề hoặc cấp phần. Không thêm đoạn "hướng dẫn phân tích", mẹo giải, mô tả mục tiêu học hay nhắc điểm ngữ pháp phía trên câu hỏi. Đặt title của phần ngắn gọn, chẳng hạn "文法", "読解", không tiết lộ mẫu cần chọn. Chỉ ghi yêu cầu thao tác tối thiểu trong prompt khi người làm cần biết cách trả lời, nhất là essay hoặc giới hạn phần cần điền.
-- Giữ đủ ngữ cảnh để chỉ có một đáp án tốt nhất; cắt thông tin thừa không có nghĩa là bỏ dữ kiện cần phân biệt các lựa chọn. Đáp án nhiễu phải hợp lý, tương đương về cách trình bày, không thể loại chỉ nhờ độ dài hay dấu hiệu hình thức.
-- Phần phân tích kỹ và lý do các lựa chọn sai thuộc explanation/modelAnswer, chỉ xem sau khi chấm; không đưa chúng vào passage, prompt hoặc options. Độ khó đến từ khả năng hiểu và vận dụng tiếng Nhật, không từ lời dẫn rườm rà.
-
-QUY TẮC BẮT BUỘC
-1. Không thêm trường ngoài các trường trong mẫu, ngoại trừ passage ở cấp phần để chứa đoạn đọc dùng chung và promptTranslationEn ở cấp câu (chuỗi tiếng Anh không trống, tối đa 200000 ký tự). promptTranslationEn dùng được cho cả ba loại câu, bắt buộc theo hướng dẫn khi đề tập trung từ vựng, tùy chọn với các đề khác. description, timeLimitMinutes là tùy chọn. Schema v1 vẫn hỗ trợ instructions cho đề cũ, nhưng đề mới theo prompt này phải bỏ trường đó ở cả hai cấp. Tách thành phần khác nếu dùng đoạn đọc khác.
-2. ID có 1–120 ký tự, bắt đầu bằng chữ/số, chỉ chứa A-Z a-z 0-9 _ . : -. Không dùng constructor, prototype. ID phần không trùng nhau; ID câu duy nhất trong toàn đề; ID lựa chọn/chỗ trống duy nhất trong câu.
-3. Mỗi single_choice có 2–20 lựa chọn, đúng một đáp án. correctOptionId phải có trong options. Không ghi đáp án đúng vào prompt hoặc nội dung lựa chọn dưới dạng gợi ý.
-4. Mỗi fill_blank có 1–100 chỗ trống; mỗi {{id}} xuất hiện đúng một lần trong prompt và khớp một phần tử blanks. Mỗi acceptedAnswers có ít nhất một chuỗi đúng. Chỉ yêu cầu nhập phần đang thiếu, không lặp lại phần đã in sẵn. Liệt kê đầy đủ các biến thể hợp lệ.
-5. Điền từ chỉ so khớp toàn chuỗi sau NFC và bỏ khoảng trắng đầu/cuối. Không tự coi hiragana = katakana, không bỏ trường âm, dấu tiếng Việt, dấu câu hoặc sai dạng chia. Muốn chấp nhận cách viết khác phải khai báo rõ trong acceptedAnswers.
-6. points là số nguyên 1–100000, mặc định 1 cho mỗi single_choice hoặc mỗi blank. Không đặt points ở fill_blank hay essay. Câu essay luôn có modelAnswer và explanation, không tính điểm tự động.
-7. timeLimitMinutes nếu có phải là số nguyên 1–1440; bỏ trường để không giới hạn. Mỗi đề có 1–100 phần, tổng tối đa 1000 câu. Giữ thứ tự câu và lựa chọn dự định hiển thị.
-8. explanation bắt buộc cho mọi câu, viết tiếng Việt: giải thích lý do đáp án đúng và điểm ngữ pháp/dạng từ quan trọng, nêu bẫy khi hữu ích. Đáp án và giải thích chỉ đặt trong các trường tương ứng, không lộ trong nội dung đề.
-9. Nội dung hiển thị (description, instructions, passage, prompt, option.text, explanation, modelAnswer) nhận chuỗi hoặc mảng token, ví dụ [{"text":"学校","reading":"がっこう"},{"text":"へ行きます。"}]. title và id vẫn là chuỗi thường. Không nhập HTML/Markdown; xuống dòng bằng \n.
-10. Với đề tiếng Nhật, dùng token reading cho từ có kanji cần hỗ trợ. Trang có thể tắt furigana; không thêm cách đọc vào text nếu chỉ muốn nó hiện khi bật furigana. Không đặt reading lên token chứa {{id}}, không chia placeholder qua nhiều token.
-11. Chuỗi và token.text không được trống/chỉ có khoảng trắng. Có thể ghép khoảng trắng hoặc xuống dòng vào token chứa nội dung. Mỗi chuỗi tối đa 200000 ký tự, mỗi nội dung token tối đa 10000 token.
-12. Kiểm tra lại tất cả đáp án, độ tự nhiên, kiến thức đúng phạm vi đã học và tính duy nhất của đáp án trắc nghiệm trước khi trả JSON. Đoạn đọc phải đủ thông tin để trả lời các câu hỏi phụ thuộc nó. Với đề từ vựng: kiểm tra mọi câu có bản dịch tiếng Anh đầy đủ, có cả single_choice và fill_blank tự điền kana. Mỗi câu tự điền kana phải có gợi ý nghĩa tiếng Anh, không in từ đích trong ngoặc/câu dẫn/bản dịch/đoạn đọc liên quan và không có kanji/furigana/kana/romaji làm lộ đáp án.
+QUY TẮC BẮT BUỘC VỀ SCHEMA
+1. Trường hợp lệ cấp đề (v2): schemaVersion (2), id, title, description, timeLimitMinutes, level (N5|N4|MIXED), examKind (jlpt_mock|vocab|grammar|reading|custom), scope ({mode, level, lessons?, note?}), sections.
+2. Trường hợp lệ cấp phần (v2): id, title, category (moji_goi|bunpo_dokkai|writing), passage, media, questions.
+3. Trường hợp lệ cấp câu (v2): id, type (single_choice|fill_blank|essay), prompt, promptTranslationEn, explanation, media, mondai, difficulty (basic|contextual|trap), targets (1..5 mục {entryId?, kind?, surface, reading?, lesson?}), cùng options/correctOptionId/points (cho single_choice), blanks (cho fill_blank), modelAnswer (cho essay).
+4. Token content (v2): text (bắt buộc), reading?, underline?, bold?, star?. Không đặt reading hoặc star lên token chứa {{id}}; không chia placeholder qua nhiều token.
+5. ID dài 1–120 ký tự [A-Za-z0-9_.:-], bắt đầu bằng chữ/số, không trùng constructor/prototype. Phần/câu/lựa chọn/chỗ trống có ID duy nhất.
+6. Mỗi fill_blank chỉ so khớp toàn chuỗi sau NFC và strip khoảng trắng. Không tự coi hiragana = katakana.
+7. explanation bắt buộc bằng tiếng Việt cho mọi câu: phân tích đáp án đúng và chỉ rõ vì sao các bẫy sai.
+8. Kiểm tra kỹ không để lọt ngữ pháp vượt cấp (ví dụ mẫu N4 trong đề N5).

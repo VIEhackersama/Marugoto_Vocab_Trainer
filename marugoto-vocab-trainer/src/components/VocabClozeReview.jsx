@@ -277,18 +277,25 @@ export function VocabClozeReview({ level, onChanged, dueEntries = [] }) {
     <div className="cloze-desk">
       {card && <progress aria-label="Tiến độ phiên" value={index + Number(!!feedback)} max={queue.length} />}
       {!card ? <div className="cloze-panel cloze-session">
+        <div className="jp-wagara-strip jp-motif cloze-wagara" aria-hidden="true" />
+        <div className="cloze-inner-frame jp-motif" aria-hidden="true" />
+        <span className="cloze-kanji-watermark jp-motif" aria-hidden="true" lang="ja">文脈</span>
         <SumieVignettes />
+        <div className="cloze-spine jp-motif" aria-hidden="true">
+          <div className="jp-tategaki cloze-tategaki">日々の練習・文脈</div>
+        </div>
         <div className="jp-shiori is-hanko jp-motif" aria-hidden="true" />
         <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
         <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
         <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
         <span className="jp-tonbo br jp-motif" aria-hidden="true" />
-        <div className="jp-tategaki jp-motif cloze-tategaki" aria-hidden="true">日々の練習・文脈</div>
         <div className="cloze-stage-body">
+          <span className="cloze-eyebrow jp-motif" lang="ja">日々の文脈練習 · {level}</span>
           <h2>{queue?.length ? 'Đã xong lượt ôn' : 'Ôn từ theo câu'}</h2>
+          <div className="cloze-hanko-rule" aria-hidden="true" />
           {scheduleError ? <p className="catalog-error" role="alert">{scheduleError} <button type="button" className="text-button"
             onClick={() => setScheduleAttempt(attempt => attempt + 1)}>Tải lại lịch ôn</button></p>
-            : schedule ? <p data-testid="cloze-schedule" role="status">{schedule.dueCount
+            : schedule ? <p className="cloze-schedule-line" data-testid="cloze-schedule" role="status">{schedule.dueCount
               ? `${schedule.dueCount} từ ${level} đến hạn ôn`
               : schedule.nextDueAt ? <>Từ {level} tiếp theo đến hạn lúc <DueTime at={schedule.nextDueAt} /></>
               : `Chưa có từ ${level} đến hạn ôn.`}</p>
@@ -297,15 +304,29 @@ export function VocabClozeReview({ level, onChanged, dueEntries = [] }) {
             <span lang="ja"><RubyText text={r.title} reading={r.reading} /></span><span>{r.meaning}</span><small>{r.progress.dueAt
               ? <>Ôn tiếp lúc <DueTime at={r.progress.dueAt} /></> : progressLabel(r.progress)}</small>
           </li>)}</ul>}
-          {(queue !== null || canChooseCount) && <form className="cloze-round" onSubmit={e => { e.preventDefault(); start(); }}>
+          {(queue !== null || canChooseCount) && <form className="cloze-round cloze-setup-card" onSubmit={e => { e.preventDefault(); start(); }}>
             {canChooseCount && <div className="cloze-round-size">
               <label htmlFor="cloze-count">Số từ mỗi lượt</label>
               <input id="cloze-count" data-testid="cloze-count" type="number" inputMode="numeric" required
                 min={1} max={schedule.dueCount} step={1} value={countInput} disabled={busy}
                 aria-invalid={!countValid} aria-describedby={countValid ? undefined : 'cloze-count-range'}
                 onChange={e => setSelectedCount(e.target.value)} />
-              <button type="button" className="button-secondary" data-testid="cloze-all" disabled={busy}
-                onClick={() => setSelectedCount(String(schedule.dueCount))}>Tất cả</button>
+              <div className="cloze-presets" role="group" aria-label="Chọn nhanh số từ">
+                {[5, 10, 20].filter(n => n < schedule.dueCount).map(n => (
+                  <button
+                    key={n}
+                    type="button"
+                    className="cloze-preset-btn"
+                    aria-pressed={countValid && count === n}
+                    disabled={busy}
+                    onClick={() => setSelectedCount(String(n))}
+                  >
+                    {n}
+                  </button>
+                ))}
+                <button type="button" className="button-secondary" data-testid="cloze-all" disabled={busy}
+                  onClick={() => setSelectedCount(String(schedule.dueCount))}>Tất cả</button>
+              </div>
               {!countValid && <small id="cloze-count-range">Nhập số nguyên từ 1 đến {schedule.dueCount}.</small>}
             </div>}
             <div className="inline-actions">{queue !== null && <button type="button" className="button-secondary" data-testid="cloze-finish"
@@ -316,13 +337,18 @@ export function VocabClozeReview({ level, onChanged, dueEntries = [] }) {
           </form>}
         </div>
       </div> : <div className={`cloze-panel ${panelState}`}>
+        <div className="jp-wagara-strip jp-motif cloze-wagara" aria-hidden="true" />
+        <div className="cloze-inner-frame jp-motif" aria-hidden="true" />
+        <span className="cloze-kanji-watermark is-card jp-motif" aria-hidden="true" lang="ja">文</span>
         <SumieVignettes />
+        <div className="cloze-spine jp-motif" aria-hidden="true">
+          <div className="jp-tategaki cloze-tategaki">日々の練習・文脈</div>
+        </div>
         <div className="jp-shiori is-hanko jp-motif" aria-hidden="true" />
         <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
         <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
         <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
         <span className="jp-tonbo br jp-motif" aria-hidden="true" />
-        <div className="jp-tategaki jp-motif cloze-tategaki" aria-hidden="true">日々の練習・文脈</div>
         <div className="cloze-toolbar"><span>{String(index + 1).padStart(2, '0')} / {String(queue.length).padStart(2, '0')} · {level}</span>
           <label className="cloze-furi-toggle"><input className="jp-check" type="checkbox" checked={furigana} onChange={e => setFurigana(e.target.checked)} /> Furigana</label></div>
         <div className="cloze-stage-body">

@@ -12,6 +12,38 @@ export function normalizeRoundLimit(value) {
   return ANKI_ROUND_OPTIONS.includes(num) ? num : 20;
 }
 
+export function nextRoundStartOnLimitChange(reviewedCount, currentRoundStart, newLimit) {
+  const safeReviewed = Math.max(0, Number(reviewedCount) || 0);
+  const safeStart = Math.max(0, Math.min(safeReviewed, Number(currentRoundStart) || 0));
+  if (newLimit > 0 && safeReviewed - safeStart >= newLimit) {
+    return safeReviewed;
+  }
+  return safeStart;
+}
+
+export function computeRoundProgress({
+  reviewedCount = 0,
+  roundStart = 0,
+  roundLimit = 0,
+  queueLength = 0,
+  totalInitial = 0,
+}) {
+  const safeReviewed = Math.max(0, reviewedCount);
+  const safeStart = Math.max(0, Math.min(safeReviewed, roundStart));
+  const roundCount = safeReviewed - safeStart;
+  const roundDone = roundLimit > 0 && roundCount >= roundLimit && queueLength > 0;
+  const roundAvailable = roundCount + queueLength;
+  const progressMax =
+    roundLimit > 0
+      ? Math.max(1, Math.min(roundLimit, roundAvailable))
+      : Math.max(1, totalInitial || safeReviewed + queueLength);
+  const progressValue =
+    roundLimit > 0
+      ? Math.min(roundCount, progressMax)
+      : Math.min(safeReviewed, progressMax);
+  return { roundCount, roundDone, progressMax, progressValue };
+}
+
 const QUEUE_TIERS = [
   { tier: 'BEGINNER', label: 'Beginner', kanji: '初' },
   { tier: 'ADEPT', label: 'Adept', kanji: '中' },
@@ -60,13 +92,38 @@ export function formatIntervalSeconds(seconds) {
   return `${years} năm`;
 }
 
+const LEGACY_TIERS = ['BEGINNER', 'ADEPT', 'SEASONED', 'EXPERT', 'MASTER'];
+
+export function computeNextAnkiStage(stageBefore, rating) {
+  if (!Number.isInteger(stageBefore) || stageBefore < 0 || stageBefore > 11) {
+    return null;
+  }
+  if (rating === 'AGAIN') return Math.max(0, stageBefore - 1);
+  if (rating === 'HARD') return stageBefore;
+  if (rating === 'EASY') return Math.min(12, stageBefore + 2);
+  return Math.min(12, stageBefore + 1);
+}
+
+export function computeNextLegacyTier(tierBefore, rating) {
+  const foundIndex = LEGACY_TIERS.indexOf(tierBefore);
+  const index = foundIndex >= 0 ? foundIndex : 0;
+  const next =
+    rating === 'AGAIN'
+      ? Math.max(0, index - 1)
+      : rating === 'HARD'
+        ? index
+        : Math.min(4, index + 1);
+  return LEGACY_TIERS[next];
+}
+
 function stageHint(nextStage, intervalSeconds) {
   if (nextStage === 0) return '10 phút';
   if (nextStage === 12) return 'Master';
   return formatIntervalSeconds(intervalSeconds[nextStage - 1]);
 }
 
-export function describeAnkiRatings(card, intervalSeconds) {
+export function describeAnkiRatings(card, intervalSeconds, options = {}) {
+  const { isRerate = false } = options;
   const hasExactStage =
     card?.stage != null &&
     Number.isInteger(card.stage) &&
@@ -86,15 +143,13 @@ export function describeAnkiRatings(card, intervalSeconds) {
     if (!hasExactStage) {
       return { ...item, hint: item.fallbackHint, stageText: null };
     }
-    const nextStage =
-      item.rating === 'AGAIN'
-        ? Math.max(0, card.stage - 1)
-        : item.rating === 'HARD'
-          ? card.stage
-          : Math.min(12, card.stage + (item.rating === 'EASY' ? 2 : 1));
+    const nextStage = computeNextAnkiStage(card.stage, item.rating);
     return {
       ...item,
-      hint: item.rating === 'AGAIN' ? '10 phút' : stageHint(nextStage, intervalSeconds),
+      hint:
+        !isRerate && item.rating === 'AGAIN'
+          ? '10 phút'
+          : stageHint(nextStage, intervalSeconds),
       stageText: stageLabel(nextStage),
     };
   });

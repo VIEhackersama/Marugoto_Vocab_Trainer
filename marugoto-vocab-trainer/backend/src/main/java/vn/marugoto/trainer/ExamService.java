@@ -1,6 +1,9 @@
 package vn.marugoto.trainer;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
@@ -10,13 +13,21 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.springframework.http.HttpStatus.*;
 import static vn.marugoto.trainer.ExamDocument.require;
 
-record StoredExam(String id, String sourceId, int version, String contentHash, String documentJson, long createdAt) {}
+record StoredExam(String id, String sourceId, int version, String contentHash, String documentJson, long createdAt, Boolean archived) {
+    StoredExam(String id, String sourceId, int version, String contentHash, String documentJson, long createdAt) {
+        this(id, sourceId, version, contentHash, documentJson, createdAt, false);
+    }
+    boolean isArchived() { return Boolean.TRUE.equals(archived); }
+}
 record StoredExamAttempt(String id, String examId, String snapshotJson, String feedbackMode, String status,
                          long startedAt, Long deadlineAt, Long submittedAt, int revision,
                          String answersJson, String flaggedJson, String resultsJson,
@@ -32,17 +43,49 @@ record ExamBackup(List<StoredExam> exams, List<StoredExamAttempt> attempts) {}
 
 @Service
 class ExamService {
+    private static final Logger log = LoggerFactory.getLogger(ExamService.class);
+    private static final Map<String, String> CATEGORY_LABELS = Map.of(
+            "moji_goi", "文字・語彙",
+            "bunpo_dokkai", "文法・読解",
+            "writing", "記述"
+    );
+
+    private record CachedExamFile(long mtime, long size, String sourceId, String hash, String canonicalJson) {}
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final ExamDocument documents;
     private final Clock clock;
-    private static final RowMapper<StoredExam> EXAM = (r, i) -> new StoredExam(r.getString("id"), r.getString("source_id"), r.getInt("version"), r.getString("content_hash"), r.getString("document_json"), r.getLong("created_at"));
-    private static final RowMapper<StoredExamAttempt> ATTEMPT = (r, i) -> new StoredExamAttempt(r.getString("id"), r.getString("exam_id"), r.getString("snapshot_json"), r.getString("feedback_mode"), r.getString("status"), r.getLong("started_at"), r.getObject("deadline_at") == null ? null : r.getLong("deadline_at"), r.getObject("submitted_at") == null ? null : r.getLong("submitted_at"), r.getInt("revision"), r.getString("answers_json"), r.getString("flagged_json"), r.getString("results_json"), r.getObject("remaining_ms") == null ? null : r.getLong("remaining_ms"), r.getObject("paused_at") == null ? null : r.getLong("paused_at"), r.getString("current_question_id"));
+    private final String libraryDir;
+    private final Map<Path, CachedExamFile> fileCache = new ConcurrentHashMap<>();
+    private final Object syncLock = new Object();
+
+    private static final RowMapper<StoredExam> EXAM = (r, i) -> new StoredExam(
+            r.getString("id"), r.getString("source_id"), r.getInt("version"), r.getString("content_hash"),
+            r.getString("document_json"), r.getLong("created_at"), r.getInt("archived") != 0
+    );
+    private static final RowMapper<StoredExamAttempt> ATTEMPT = (r, i) -> new StoredExamAttempt(
+            r.getString("id"), r.getString("exam_id"), r.getString("snapshot_json"), r.getString("feedback_mode"),
+            r.getString("status"), r.getLong("started_at"),
+            r.getObject("deadline_at") == null ? null : r.getLong("deadline_at"),
+            r.getObject("submitted_at") == null ? null : r.getLong("submitted_at"),
+            r.getInt("revision"), r.getString("answers_json"), r.getString("flagged_json"), r.getString("results_json"),
+            r.getObject("remaining_ms") == null ? null : r.getLong("remaining_ms"),
+            r.getObject("paused_at") == null ? null : r.getLong("paused_at"),
+            r.getString("current_question_id")
+    );
 
     @Autowired
-    ExamService(JdbcTemplate jdbc, ObjectMapper json, ExamDocument documents) { this(jdbc, json, documents, Clock.systemUTC()); }
+    ExamService(JdbcTemplate jdbc, ObjectMapper json, ExamDocument documents,
+                @Value("${app.exam-library-dir:}") String libraryDir) {
+        this(jdbc, json, documents, Clock.systemUTC(), libraryDir);
+    }
     ExamService(JdbcTemplate jdbc, ObjectMapper json, ExamDocument documents, Clock clock) {
+        this(jdbc, json, documents, clock, "");
+    }
+    ExamService(JdbcTemplate jdbc, ObjectMapper json, ExamDocument documents, Clock clock, String libraryDir) {
         this.jdbc = jdbc; this.json = json; this.documents = documents; this.clock = clock;
+        this.libraryDir = libraryDir == null ? "" : libraryDir.strip();
     }
 
     private JsonNode read(String value) { return json.readTree(value); }
@@ -56,9 +99,25 @@ class ExamService {
         if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND, "Không tìm thấy lượt làm bài."); return rows.getFirst();
     }
 
+    private boolean hasMedia(JsonNode document) {
+        for (var section : document.path("sections")) {
+            if (section.has("media")) return true;
+            for (var q : section.path("questions")) {
+                if (q.has("media")) return true;
+                for (var o : q.path("options")) if (o.has("media")) return true;
+            }
+        }
+        return false;
+    }
+
     private ObjectNode summary(JsonNode document) {
-        var node = json.createObjectNode(); node.set("sourceId", document.path("id")); node.set("title", document.path("title"));
-        for (var key : List.of("description", "instructions", "timeLimitMinutes")) if (document.has(key)) node.set(key, document.get(key));
+        var node = json.createObjectNode();
+        node.put("schemaVersion", document.path("schemaVersion").asInt(1));
+        node.set("sourceId", document.path("id")); node.set("title", document.path("title"));
+        for (var key : List.of("description", "instructions", "timeLimitMinutes", "level", "examKind", "scope")) {
+            if (document.has(key)) node.set(key, document.get(key));
+        }
+        node.put("hasMedia", hasMedia(document));
         int automatic = 0, essays = 0;
         long maxScore = 0;
         for (var q : documents.questions(document)) {
@@ -68,9 +127,56 @@ class ExamService {
         node.put("questionCount", automatic + essays); node.put("automaticCount", automatic); node.put("essayCount", essays); node.put("maxScore", maxScore);
         var sections = node.putArray("sections");
         for (var section : document.path("sections")) {
-            var item = sections.addObject(); item.set("id", section.path("id")); item.set("title", section.path("title")); item.put("questionCount", section.path("questions").size());
+            var item = sections.addObject();
+            item.set("id", section.path("id")); item.set("title", section.path("title"));
+            if (section.has("category")) item.set("category", section.get("category"));
+            item.put("questionCount", section.path("questions").size());
         }
         return node;
+    }
+
+    private void syncLibraryDirectory() {
+        if (libraryDir.isEmpty()) return;
+        Path dir = Path.of(libraryDir).toAbsolutePath().normalize();
+        if (!Files.isDirectory(dir)) return;
+        synchronized (syncLock) {
+            List<Path> files;
+            try (var stream = Files.list(dir)) {
+                files = stream.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json"))
+                        .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                        .toList();
+            } catch (Exception e) {
+                log.warn("Không thể quét thư mục đề {}: {}", dir, e.getMessage());
+                return;
+            }
+            var present = new HashSet<>(files);
+            fileCache.keySet().removeIf(p -> !present.contains(p));
+            if (files.isEmpty()) return;
+
+            var known = new HashSet<>(jdbc.query("SELECT source_id || '/' || content_hash FROM exams", (r, i) -> r.getString(1)));
+            for (var file : files) {
+                try {
+                    long mtime = Files.getLastModifiedTime(file).toMillis();
+                    long size = Files.size(file);
+                    var cached = fileCache.get(file);
+                    if (cached == null || cached.mtime() != mtime || cached.size() != size) {
+                        String raw = Files.readString(file).replaceFirst("^\uFEFF", "");
+                        var validated = documents.validate(read(raw));
+                        cached = new CachedExamFile(mtime, size, validated.path("id").asText(), documents.hash(validated), write(validated));
+                        fileCache.put(file, cached);
+                    }
+                    String key = cached.sourceId() + "/" + cached.hash();
+                    if (known.contains(key)) continue;
+                    String id = UUID.randomUUID().toString();
+                    int version = jdbc.queryForObject("SELECT COALESCE(MAX(version),0)+1 FROM exams WHERE source_id=?", Integer.class, cached.sourceId());
+                    jdbc.update("INSERT INTO exams(id,source_id,version,content_hash,document_json,created_at,archived) VALUES(?,?,?,?,?,?,0)",
+                            id, cached.sourceId(), version, cached.hash(), cached.canonicalJson(), clock.millis());
+                    known.add(key);
+                } catch (Exception e) {
+                    log.warn("Bỏ qua file đề không hợp lệ {}: {}", file.getFileName(), e.getMessage());
+                }
+            }
+        }
     }
 
     ObjectNode preview(JsonNode input) { return summary(documents.validate(input)); }
@@ -81,11 +187,16 @@ class ExamService {
         var existing = jdbc.query("SELECT * FROM exams WHERE source_id=? AND content_hash=?", EXAM, sourceId, hash);
         boolean reused = !existing.isEmpty();
         String id;
-        if (reused) id = existing.getFirst().id();
-        else {
+        if (reused) {
+            id = existing.getFirst().id();
+            if (existing.getFirst().isArchived()) {
+                jdbc.update("UPDATE exams SET archived=0 WHERE id=?", id);
+            }
+        } else {
             id = UUID.randomUUID().toString();
             int version = jdbc.queryForObject("SELECT COALESCE(MAX(version),0)+1 FROM exams WHERE source_id=?", Integer.class, sourceId);
-            jdbc.update("INSERT INTO exams(id,source_id,version,content_hash,document_json,created_at) VALUES(?,?,?,?,?,?)", id, sourceId, version, hash, write(document), clock.millis());
+            jdbc.update("INSERT INTO exams(id,source_id,version,content_hash,document_json,created_at,archived) VALUES(?,?,?,?,?,?,0)",
+                    id, sourceId, version, hash, write(document), clock.millis());
         }
         var result = examSummary(exam(id)); result.put("reused", reused); return result;
     }
@@ -93,7 +204,36 @@ class ExamService {
     private ObjectNode examSummary(StoredExam e) {
         var result = summary(read(e.documentJson())); result.put("id", e.id()); result.put("version", e.version()); result.put("createdAt", e.createdAt()); return result;
     }
-    List<ObjectNode> list() { return jdbc.query("SELECT * FROM exams ORDER BY created_at DESC, version DESC", EXAM).stream().map(this::examSummary).toList(); }
+
+    @Transactional
+    List<ObjectNode> list() {
+        syncLibraryDirectory();
+        return jdbc.query("SELECT * FROM exams WHERE archived=0 ORDER BY created_at DESC, version DESC", EXAM)
+                .stream().map(this::examSummary).toList();
+    }
+
+    @Transactional
+    List<ObjectNode> sync() {
+        return list();
+    }
+
+    @Transactional
+    ObjectNode archiveExam(String id) {
+        exam(id);
+        Integer active = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM exam_attempts WHERE exam_id=? AND status IN ('IN_PROGRESS','PAUSED')",
+                Integer.class, id
+        );
+        if (active != null && active > 0) {
+            throw new ResponseStatusException(CONFLICT, "Không thể xóa đề khi đang có bài làm dở hoặc tạm dừng.");
+        }
+        jdbc.update("UPDATE exams SET archived=1 WHERE id=?", id);
+        var result = json.createObjectNode();
+        result.put("id", id);
+        result.put("archived", true);
+        return result;
+    }
+
     JsonNode export(String id) { return read(exam(id).documentJson()); }
 
     @Transactional
@@ -112,9 +252,107 @@ class ExamService {
         for (var section : copy.path("sections")) for (var q : section.path("questions")) {
             var question = (ObjectNode) q;
             question.remove("explanation"); question.remove("correctOptionId"); question.remove("modelAnswer");
+            question.remove("targets"); question.remove("difficulty");
+            if (question.has("mondai") && !"star_order".equals(question.path("mondai").asText())) {
+                question.remove("mondai");
+            }
             for (var blank : question.path("blanks")) ((ObjectNode) blank).remove("acceptedAnswers");
         }
         return copy;
+    }
+
+    private ObjectNode buildDiagnosis(JsonNode document, JsonNode grades) {
+        var diagnosis = json.createObjectNode();
+        var weakMap = new LinkedHashMap<String, ObjectNode>();
+        var weakQuestionNums = new LinkedHashMap<String, List<Integer>>();
+        var mondaiMap = new LinkedHashMap<String, long[]>(); // [score, maxScore, correctUnits, totalUnits]
+
+        int number = 0;
+        for (var section : document.path("sections")) {
+            for (var q : section.path("questions")) {
+                number++;
+                var qid = q.path("id").asText();
+                var g = grades.path(qid);
+                if (!"SCORED".equals(g.path("kind").asText())) continue;
+
+                if (q.has("mondai")) {
+                    var mondai = q.path("mondai").asText();
+                    var bucket = mondaiMap.computeIfAbsent(mondai, k -> new long[4]);
+                    bucket[0] += g.path("score").asLong(0);
+                    bucket[1] += g.path("maxScore").asLong(0);
+                    bucket[2] += g.path("correctUnits").asLong(0);
+                    bucket[3] += g.path("totalUnits").asLong(0);
+                }
+
+                if (!g.path("correct").asBoolean() && q.has("targets")) {
+                    for (var target : q.path("targets")) {
+                        var entryId = target.path("entryId").asText("");
+                        var kind = target.path("kind").asText("");
+                        var surface = target.path("surface").asText("");
+                        var key = !entryId.isEmpty() ? entryId : (kind + ":" + surface);
+                        var nums = weakQuestionNums.computeIfAbsent(key, k -> new ArrayList<>());
+                        if (!nums.contains(number)) nums.add(number);
+                        if (!weakMap.containsKey(key)) {
+                            var item = json.createObjectNode();
+                            if (!entryId.isEmpty()) item.put("entryId", entryId);
+                            if (!kind.isEmpty()) item.put("kind", kind);
+                            item.put("title", surface);
+                            if (target.has("reading")) item.put("reading", target.path("reading").asText());
+                            if (target.has("lesson")) item.put("lesson", target.path("lesson").asInt());
+                            item.put("meaningVi", "");
+                            if (!entryId.isEmpty()) enrichTargetFromBunpro(entryId, item);
+                            weakMap.put(key, item);
+                        }
+                    }
+                }
+            }
+        }
+
+        var weakTargets = diagnosis.putArray("weakTargets");
+        weakMap.forEach((key, item) -> {
+            var qNums = item.putArray("questionNumbers");
+            for (var n : weakQuestionNums.getOrDefault(key, List.of())) qNums.add(n);
+            weakTargets.add(item);
+        });
+
+        var breakdown = diagnosis.putArray("mondaiBreakdown");
+        mondaiMap.forEach((mondai, b) -> {
+            var item = breakdown.addObject();
+            item.put("mondai", mondai);
+            item.put("score", b[0]);
+            item.put("maxScore", b[1]);
+            item.put("correctUnits", b[2]);
+            item.put("totalUnits", b[3]);
+        });
+
+        return diagnosis;
+    }
+
+    private void enrichTargetFromBunpro(String entryId, ObjectNode target) {
+        var rows = jdbc.query("""
+                SELECT e.id, e.kind, e.level, e.lesson, e.content_json,
+                       COALESCE(vc.stage, gc.stage) AS stage,
+                       COALESCE(vc.tier, gc.tier) AS tier
+                FROM bunpro_entries e
+                LEFT JOIN bunpro_vocab_cards vc ON vc.entry_id = e.id
+                LEFT JOIN bunpro_grammar_cards gc ON gc.entry_id = e.id
+                WHERE e.id = ?
+                """, (rs, i) -> {
+            var content = read(rs.getString("content_json"));
+            target.put("entryId", rs.getString("id"));
+            target.put("kind", rs.getString("kind"));
+            target.put("level", rs.getString("level"));
+            target.put("lesson", rs.getInt("lesson"));
+            if (!content.path("title").asText("").isEmpty()) target.put("title", content.path("title").asText());
+            if (!content.path("reading").asText("").isEmpty()) target.put("reading", content.path("reading").asText());
+            if (!content.path("meaningVi").asText("").isEmpty()) target.put("meaningVi", content.path("meaningVi").asText());
+            var stageObj = rs.getObject("stage");
+            if (stageObj != null) target.put("stage", ((Number) stageObj).intValue());
+            var tier = rs.getString("tier");
+            if (tier != null) target.put("tier", tier);
+            return target;
+        }, entryId);
+        if (rows.isEmpty()) return;
     }
 
     private ObjectNode view(StoredExamAttempt attempt) {
@@ -130,18 +368,51 @@ class ExamService {
         var grades = read(attempt.resultsJson()); result.set("results", grades);
         long score = 0, max = 0;
         int correct = 0, total = 0, essays = 0, answeredEssays = 0;
-        for (var q : documents.questions(document)) {
-            var id = q.path("id").asText(); var g = grades.path(id);
-            if (q.path("type").asText().equals("essay")) {
-                essays++; if (!read(attempt.answersJson()).path(id).asText("").isBlank()) answeredEssays++;
-            } else {
-                var possible = documents.grade(q, null); max += possible.path("maxScore").asLong(); total += possible.path("totalUnits").asInt();
-                score += g.path("score").asLong(0); correct += g.path("correctUnits").asInt(0);
+        var answersNode = read(attempt.answersJson());
+        var categoryBuckets = new LinkedHashMap<String, long[]>(); // [score, maxScore, correctUnits, totalUnits]
+
+        for (var section : document.path("sections")) {
+            var category = section.path("category").asText("");
+            for (var q : section.path("questions")) {
+                var id = q.path("id").asText(); var g = grades.path(id);
+                if (q.path("type").asText().equals("essay")) {
+                    essays++; if (!answersNode.path(id).asText("").isBlank()) answeredEssays++;
+                } else {
+                    var possible = documents.grade(q, null);
+                    long qMax = possible.path("maxScore").asLong();
+                    int qTotal = possible.path("totalUnits").asInt();
+                    long qScore = g.path("score").asLong(0);
+                    int qCorrect = g.path("correctUnits").asInt(0);
+                    max += qMax; total += qTotal; score += qScore; correct += qCorrect;
+                    if (!category.isEmpty()) {
+                        var bucket = categoryBuckets.computeIfAbsent(category, k -> new long[4]);
+                        bucket[0] += qScore;
+                        bucket[1] += qMax;
+                        bucket[2] += qCorrect;
+                        bucket[3] += qTotal;
+                    }
+                }
             }
         }
         var metrics = result.putObject("metrics"); metrics.put("score", score); metrics.put("maxScore", max); metrics.put("correctUnits", correct); metrics.put("totalUnits", total);
         if (total > 0) metrics.put("correctPercent", Math.round(correct * 1000.0 / total) / 10.0);
         metrics.put("essayCount", essays); metrics.put("answeredEssays", answeredEssays);
+        if (!categoryBuckets.isEmpty()) {
+            var cats = metrics.putArray("categories");
+            categoryBuckets.forEach((catId, b) -> {
+                var item = cats.addObject();
+                item.put("id", catId);
+                item.put("label", CATEGORY_LABELS.getOrDefault(catId, catId));
+                item.put("score", b[0]);
+                item.put("maxScore", b[1]);
+                item.put("correctUnits", b[2]);
+                item.put("totalUnits", b[3]);
+                if (b[3] > 0) item.put("correctPercent", Math.round(b[2] * 1000.0 / b[3]) / 10.0);
+            });
+        }
+        if ("SUBMITTED".equals(attempt.status())) {
+            result.set("diagnosis", buildDiagnosis(document, grades));
+        }
         return result;
     }
 
@@ -331,7 +602,8 @@ class ExamService {
             require(documents.hash(computed).equals(documents.hash(grades)) && (!a.feedbackMode().equals("on_submit") || a.status().equals("SUBMITTED") || grades.isEmpty()), "examAttempts.results", "Kết quả không khớp câu trả lời.");
         }
         jdbc.update("DELETE FROM exam_attempts"); jdbc.update("DELETE FROM exams");
-        for (var e : backup.exams()) jdbc.update("INSERT INTO exams(id,source_id,version,content_hash,document_json,created_at) VALUES(?,?,?,?,?,?)", e.id(), e.sourceId(), e.version(), e.contentHash(), e.documentJson(), e.createdAt());
+        for (var e : backup.exams()) jdbc.update("INSERT INTO exams(id,source_id,version,content_hash,document_json,created_at,archived) VALUES(?,?,?,?,?,?,?)",
+                e.id(), e.sourceId(), e.version(), e.contentHash(), e.documentJson(), e.createdAt(), e.isArchived() ? 1 : 0);
         for (var a : backup.attempts()) jdbc.update("INSERT INTO exam_attempts(id,exam_id,snapshot_json,feedback_mode,status,started_at,deadline_at,submitted_at,revision,answers_json,flagged_json,results_json,remaining_ms,paused_at,current_question_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 a.id(), a.examId(), a.snapshotJson(), a.feedbackMode(), a.status(), a.startedAt(), a.deadlineAt(), a.submittedAt(), a.revision(), a.answersJson(), a.flaggedJson(), a.resultsJson(), a.remainingMs(), a.pausedAt(), a.currentQuestionId());
     }

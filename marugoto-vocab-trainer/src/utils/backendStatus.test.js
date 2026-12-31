@@ -118,3 +118,62 @@ test('restarting phase hides restart button while restart is active', () => {
   assert.equal(status.canRestartNow, false);
   assert.match(status.headline, /lần 2/);
 });
+
+test('directHeartbeatOk overrides stale starting supervisor state', () => {
+  const status = deriveBackendUiStatus({
+    supervisorState: {
+      managedBySupervisor: true,
+      backend: { state: 'starting', reason: 'Đang khởi động máy chủ backend...', restartCount: 0 },
+    },
+    directHeartbeatFailures: 0,
+    directHeartbeatOk: true,
+    nowMs: 10000,
+  });
+
+  assert.equal(status.phase, 'healthy');
+  assert.equal(status.showBanner, false);
+  assert.equal(status.headerLabel, 'Cục bộ');
+  assert.equal(status.headerTone, 'ok');
+});
+
+test('directHeartbeatOk shows recovered banner when stale checking/backoff recovers', () => {
+  const checkingRecovered = deriveBackendUiStatus({
+    supervisorState: {
+      managedBySupervisor: true,
+      backend: { state: 'checking', reason: 'Chậm' },
+    },
+    directHeartbeatFailures: 0,
+    directHeartbeatOk: true,
+    nowMs: 10000,
+    recoveredUntil: 12000,
+  });
+  assert.equal(checkingRecovered.phase, 'recovered');
+  assert.equal(checkingRecovered.showBanner, true);
+
+  const backoffRecovered = deriveBackendUiStatus({
+    supervisorState: {
+      managedBySupervisor: true,
+      backend: { state: 'backoff', reason: 'Lỗi cũ' },
+    },
+    directHeartbeatFailures: 0,
+    directHeartbeatOk: true,
+    nowMs: 10000,
+    recoveredUntil: 12000,
+  });
+  assert.equal(backoffRecovered.phase, 'recovered');
+  assert.equal(backoffRecovered.showBanner, true);
+});
+
+test('directHeartbeatOk false still shows starting banner as expected', () => {
+  const status = deriveBackendUiStatus({
+    supervisorState: {
+      managedBySupervisor: true,
+      backend: { state: 'starting', reason: 'Đang khởi động máy chủ backend...' },
+    },
+    directHeartbeatFailures: 0,
+    directHeartbeatOk: false,
+    nowMs: 10000,
+  });
+  assert.equal(status.phase, 'starting');
+  assert.equal(status.showBanner, true);
+});

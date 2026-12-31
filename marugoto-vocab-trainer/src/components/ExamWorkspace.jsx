@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { EXAM_FONTS, ExamSession, displayPreferences, examRequest, isAnswered, remainingTime } from '../exams/examSession.js';
 import {
+  CATEGORY_LABELS,
+  MONDAI_LABELS,
   classifyExamKind,
   filterExams,
   filterHistory,
@@ -47,6 +49,203 @@ function ScoreStamp({ pass }) {
   );
 }
 
+const ALLOWED_SVG_TAGS = new Set([
+  'svg', 'g', 'defs', 'lineargradient', 'radialgradient', 'stop',
+  'clippath', 'marker', 'path', 'rect', 'circle', 'ellipse',
+  'line', 'polyline', 'polygon', 'text', 'tspan', 'title', 'desc',
+]);
+const ALLOWED_SVG_ATTRS = new Set([
+  'xmlns', 'viewbox', 'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2',
+  'cx', 'cy', 'r', 'rx', 'ry', 'd', 'points', 'transform',
+  'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width',
+  'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin',
+  'stroke-opacity', 'opacity', 'font-family', 'font-size', 'font-weight',
+  'font-style', 'letter-spacing', 'text-anchor', 'dominant-baseline',
+  'dx', 'dy', 'id', 'offset', 'stop-color', 'stop-opacity',
+  'gradientunits', 'gradienttransform', 'clippathunits', 'clip-path',
+  'markerwidth', 'markerheight', 'refx', 'refy', 'orient', 'markerunits',
+  'marker-start', 'marker-mid', 'marker-end', 'preserveaspectratio',
+  'role', 'aria-label', 'aria-hidden', 'lang', 'style',
+]);
+const SAFE_LOCAL_URL = /^url\(#[A-Za-z0-9_.:-]+\)$/;
+
+function sanitizeSvgClient(raw) {
+  if (typeof raw !== 'string' || typeof DOMParser === 'undefined') return '';
+  const doc = new DOMParser().parseFromString(raw, 'image/svg+xml');
+  if (doc.querySelector('parsererror')) return '';
+  const root = doc.documentElement;
+  if (!root || root.tagName.toLowerCase() !== 'svg' || !root.getAttribute('viewBox')?.trim()) return '';
+
+  const scrub = el => {
+    for (const attr of [...el.attributes]) {
+      const key = attr.name.toLowerCase();
+      const val = (attr.value || '').trim();
+      const lower = val.toLowerCase();
+      const isSafeXmlns = key === 'xmlns' && el.tagName.toLowerCase() === 'svg' && val === 'http://www.w3.org/2000/svg';
+      const unsafe = !isSafeXmlns && (key.startsWith('on')
+        || !ALLOWED_SVG_ATTRS.has(key)
+        || lower.includes('javascript:')
+        || lower.includes('vbscript:')
+        || lower.includes('data:')
+        || lower.includes('http://')
+        || lower.includes('https://')
+        || lower.includes('//')
+        || lower.includes('<script')
+        || lower.includes('@import')
+        || lower.includes('expression(')
+        || (/url\s*\(/i.test(val) && (key === 'style' || !SAFE_LOCAL_URL.test(val))));
+      if (unsafe) el.removeAttribute(attr.name);
+    }
+    for (const child of [...el.childNodes]) {
+      if (child.nodeType === 1) {
+        if (!ALLOWED_SVG_TAGS.has(child.tagName.toLowerCase())) child.remove();
+        else scrub(child);
+      } else if (child.nodeType !== 3) {
+        child.remove();
+      }
+    }
+  };
+  scrub(root);
+  return new XMLSerializer().serializeToString(root);
+}
+
+function ExamMediaBlock({ item, furigana, onZoom, compact = false }) {
+  if (!item || typeof item !== 'object') return null;
+  if (item.kind === 'notice') {
+    return (
+      <div className={`exam-notice-card${compact ? ' is-compact' : ''}`}>
+        {item.title && <div className="exam-notice-title exam-paper"><ExamContent value={item.title} furigana={furigana} /></div>}
+        {item.subtitle && <div className="exam-notice-subtitle exam-paper"><ExamContent value={item.subtitle} furigana={furigana} /></div>}
+        {item.body && <p className="exam-notice-body exam-paper"><ExamContent value={item.body} furigana={furigana} /></p>}
+        {item.fields?.length > 0 && (
+          <dl className="exam-notice-fields exam-paper">
+            {item.fields.map((field, idx) => (
+              <div key={idx}>
+                <dt><ExamContent value={field.label} furigana={furigana} /></dt>
+                <dd><ExamContent value={field.value} furigana={furigana} /></dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {item.footer && <div className="exam-notice-footer exam-paper"><ExamContent value={item.footer} furigana={furigana} /></div>}
+      </div>
+    );
+  }
+  if (item.kind === 'table') {
+    return (
+      <div className={`exam-table-wrap${compact ? ' is-compact' : ''}`}>
+        <table className="exam-data-table exam-paper">
+          {item.caption && <caption><ExamContent value={item.caption} furigana={furigana} /></caption>}
+          {item.headers?.length > 0 && (
+            <thead>
+              <tr>{item.headers.map((h, hi) => <th key={hi} scope="col"><ExamContent value={h} furigana={furigana} /></th>)}</tr>
+            </thead>
+          )}
+          <tbody>
+            {item.rows.map((row, ri) => (
+              <tr key={ri}>{row.map((cell, ci) => <td key={ci}><ExamContent value={cell} furigana={furigana} /></td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+        {item.note && <p className="exam-table-note exam-paper"><ExamContent value={item.note} furigana={furigana} /></p>}
+      </div>
+    );
+  }
+  if (item.kind === 'svg') {
+    const safeMarkup = sanitizeSvgClient(item.svg);
+    if (!safeMarkup) return null;
+    return (
+      <figure className={`exam-figure is-svg${compact ? ' is-compact' : ''}`} style={item.maxWidth ? { maxWidth: `${item.maxWidth}px` } : undefined}>
+        <div
+          className="exam-svg-canvas"
+          role="img"
+          aria-label={item.alt}
+          dangerouslySetInnerHTML={{ __html: safeMarkup }}
+        />
+        {item.caption && <figcaption className="exam-paper"><ExamContent value={item.caption} furigana={furigana} /></figcaption>}
+      </figure>
+    );
+  }
+  if (item.kind === 'image') {
+    const imageEl = <img src={item.src} alt={item.alt} loading="lazy" />;
+    return (
+      <figure className={`exam-figure is-image${compact ? ' is-compact' : ''}`} style={item.maxWidth ? { maxWidth: `${item.maxWidth}px` } : undefined}>
+        {compact || !onZoom ? imageEl : (
+          <button type="button" className="exam-figure-zoom" onClick={() => onZoom(item)} aria-label={`Phóng to hình: ${item.alt}`}>
+            {imageEl}
+          </button>
+        )}
+        {item.caption && <figcaption className="exam-paper"><ExamContent value={item.caption} furigana={furigana} /></figcaption>}
+      </figure>
+    );
+  }
+  return null;
+}
+
+function ExamMedia({ media, furigana, onZoom, compact = false }) {
+  if (!media) return null;
+  const items = Array.isArray(media) ? media : [media];
+  if (!items.length) return null;
+  return (
+    <div className={`exam-media-stack${compact ? ' is-compact' : ''}`}>
+      {items.map((item, idx) => <ExamMediaBlock key={idx} item={item} furigana={furigana} onZoom={onZoom} compact={compact} />)}
+    </div>
+  );
+}
+
+function StarOrderScratchpad({ question, slots, locked, furigana, onPlace, onClearSlot, onReset }) {
+  const filled = slots || [null, null, null, null];
+  const nextEmpty = filled.findIndex(v => v == null);
+  const byId = Object.fromEntries(question.options.map(o => [o.id, o]));
+  return (
+    <div className="exam-star-scratchpad" aria-label="Nháp sắp xếp thứ tự 4 mảnh">
+      <div className="exam-star-scratchpad-head">
+        <span>Nháp xếp thứ tự <strong>（ ★ = ô 3 ）</strong></span>
+        <button type="button" className="text-button" disabled={locked || filled.every(v => v == null)} onClick={onReset}>Đặt lại nháp</button>
+      </div>
+      <div className="exam-star-slots">
+        {[0, 1, 2, 3].map(idx => {
+          const optId = filled[idx];
+          const opt = optId ? byId[optId] : null;
+          const isStar = idx === 2;
+          return (
+            <button
+              key={idx}
+              type="button"
+              disabled={locked || !opt}
+              className={`exam-star-slot-btn${isStar ? ' is-star' : ''}${opt ? ' is-filled' : ''}`}
+              onClick={() => onClearSlot(idx)}
+              title={opt ? 'Bấm để bỏ mảnh này ra khỏi ô' : undefined}
+            >
+              <span className="exam-star-slot-idx">{isStar ? '★' : idx + 1}</span>
+              <span className="exam-star-slot-val exam-paper">
+                {opt ? <ExamContent value={opt.text} furigana={furigana} /> : '＿＿'}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="exam-star-bank">
+        {question.options.map((option, i) => {
+          const used = filled.includes(option.id);
+          return (
+            <button
+              key={option.id}
+              type="button"
+              disabled={locked || used || nextEmpty === -1}
+              className={`button-secondary exam-star-chip${used ? ' is-used' : ''}`}
+              onClick={() => onPlace(nextEmpty, option.id)}
+            >
+              <span className="exam-option-letter">{String.fromCharCode(65 + i)}</span>
+              <span className="exam-paper"><ExamContent value={option.text} furigana={furigana} /></span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function ExamContent({ value, furigana = false, blank }) {
   if (value == null) return null;
   // Split by script rather than guessing the language of an entire paragraph.
@@ -56,9 +255,16 @@ export function ExamContent({ value, furigana = false, blank }) {
   const renderText = (text, key) => blank ? text.split(/(\{\{[A-Za-z0-9][A-Za-z0-9_.:-]*}})/g).map((part, i) =>
     part.startsWith('{{') && part.endsWith('}}') ? <React.Fragment key={`${key}-${i}`}>{blank(part.slice(2, -2))}</React.Fragment> : renderRun(part, `${key}-${i}`)) : renderRun(text, key);
   if (typeof value === 'string') return <>{renderText(value, 'text')}</>;
-  return <>{value.map((token, index) => token.reading
-    ? <ruby key={index} lang="ja">{renderRun(token.text, index)}{furigana && <rt>{token.reading}</rt>}</ruby>
-    : <React.Fragment key={index}>{renderText(token.text, index)}</React.Fragment>)}</>;
+  return <>{value.map((token, index) => {
+    const inner = token.star
+      ? <span className="exam-star-slot" aria-label="Vị trí dấu sao">{token.text}</span>
+      : token.reading
+        ? <ruby lang="ja">{renderRun(token.text, index)}{furigana && <rt>{token.reading}</rt>}</ruby>
+        : renderText(token.text, index);
+    if (!token.underline && !token.bold) return <React.Fragment key={index}>{inner}</React.Fragment>;
+    const cls = [token.underline && 'exam-token-underline', token.bold && 'exam-token-bold'].filter(Boolean).join(' ');
+    return <span key={index} className={cls}>{inner}</span>;
+  })}</>;
 }
 
 function BlankAnswer({ value, state, ...props }) {
@@ -69,20 +275,6 @@ function BlankAnswer({ value, state, ...props }) {
     <span className="exam-blank-mirror" aria-hidden="true">{value || '　'}{'\u200b'}</span>
     <textarea {...props} value={value} rows={1} cols={1} aria-invalid={state === 'incorrect' || undefined} />
   </span>;
-}
-
-function DisplaySettings({ prefs, setPrefs }) {
-  const update = patch => setPrefs(old => displayPreferences({ ...old, ...patch }));
-  return <details className="exam-display"><summary>Kiểu chữ & furigana</summary>
-    <div className="exam-display-controls">
-      <label>Font chữ tiếng Nhật<select value={prefs.font} onChange={e => update({ font: e.target.value })}>{Object.keys(EXAM_FONTS).map(font => <option key={font}>{font}</option>)}</select></label>
-      <label>Cỡ chữ: {prefs.size}px<input aria-label="Cỡ chữ bài thi" type="range" min="16" max="32" value={prefs.size} onChange={e => update({ size: e.target.value })} /></label>
-      <label>Giãn dòng: {prefs.lineHeight.toFixed(1)}<input aria-label="Giãn dòng bài thi" type="range" min="1.5" max="2.2" step="0.1" value={prefs.lineHeight} onChange={e => update({ lineHeight: e.target.value })} /></label>
-      <label className="exam-check-label"><input className="jp-check" type="checkbox" checked={prefs.furigana} onChange={e => update({ furigana: e.target.checked })} />Hiện furigana</label>
-    </div>
-    <p className="exam-paper exam-font-preview"><ExamContent value={[{ text: '試験', reading: 'しけん' }, { text: 'の文字を読みましょう。' }]} furigana={prefs.furigana} /></p>
-    <small>Font tiếng Nhật áp dụng cho chữ Nhật trong đoạn đọc, câu hỏi, lựa chọn, giải thích và ô trả lời. Chữ Việt giữ font mặc định. Font lấy từ máy đang dùng; nếu chưa cài, trình duyệt dùng font dự phòng.</small>
-  </details>;
 }
 
 function ExamSummary({ exam, furigana }) {
@@ -111,12 +303,23 @@ function QuestionFeedback({ question, result, furigana }) {
       {result.modelAnswer && <p><ExamContent value={result.modelAnswer} furigana={furigana} /></p>}
       <p><ExamContent value={result.explanation} furigana={furigana} /></p>
     </div>
+    {(result.mondai || result.targets?.length > 0) && (
+      <div className="exam-feedback-targets">
+        {result.mondai && <span className="exam-target-pill is-mondai">{MONDAI_LABELS[result.mondai] || result.mondai}</span>}
+        {result.targets?.map((t, i) => (
+          <span key={i} className="exam-target-pill">
+            {t.kind ? `${t.kind === 'GRAMMAR' ? '文法' : '語彙'}${t.lesson ? ` L${t.lesson}` : ''} · ` : ''}
+            {t.surface}{t.reading ? `（${t.reading}）` : ''}
+          </span>
+        ))}
+      </div>
+    )}
   </div>;
 }
 
-export function ExamWorkspace({ active }) {
+export function ExamWorkspace({ active, displayPrefs }) {
   const [, redraw] = useReducer(n => n + 1, 0);
-  const sessionRef = useRef(null), questionPanel = useRef(null);
+  const sessionRef = useRef(null);
   if (!sessionRef.current) {
     let storage, draftScope = '';
     try {
@@ -134,12 +337,15 @@ export function ExamWorkspace({ active }) {
   const [historyFilter, setHistoryFilter] = useState('all'), [mapFilter, setMapFilter] = useState('all');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [confirmSubmit, setConfirmSubmit] = useState(false), [now, setNow] = useState(Date.now());
-  const [prefs, setPrefs] = useState(() => {
+  const [confirmArchiveId, setConfirmArchiveId] = useState(null);
+  const [zoomImage, setZoomImage] = useState(null);
+  const [starDrafts, setStarDrafts] = useState({});
+  const [fallbackPrefs] = useState(() => {
     try { return displayPreferences(JSON.parse(localStorage.getItem('marugoto_exam_display') || '{}')); } catch { return displayPreferences(); }
   });
+  const prefs = displayPrefs || fallbackPrefs;
   const booted = useRef(false), expiryRequest = useRef(false), composing = useRef(false);
 
-  useEffect(() => { try { localStorage.setItem('marugoto_exam_display', JSON.stringify(prefs)); } catch {} }, [prefs]);
   const refreshLibrary = async () => {
     const [definitions, attempts] = await Promise.all([examRequest('/api/exams'), examRequest('/api/exam-attempts')]);
     setExams(definitions); setHistory(attempts);
@@ -148,8 +354,15 @@ export function ExamWorkspace({ active }) {
     setBusy(true); setError(''); setNotice('');
     try { await fn(); } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
+  useEffect(() => {
+    if (!zoomImage) return;
+    const onKey = e => { if (e.key === 'Escape') setZoomImage(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomImage]);
+
   const selectAttempt = attempt => {
-    session.open(attempt); setView('attempt'); setConfirmSubmit(false); setSetup(null); setMapFilter('all');
+    session.open(attempt); setView('attempt'); setConfirmSubmit(false); setSetup(null); setMapFilter('all'); setConfirmArchiveId(null); setStarDrafts({});
     try { localStorage.setItem('marugoto_exam_active', attempt.id); } catch {}
   };
   useEffect(() => {
@@ -228,10 +441,6 @@ export function ExamWorkspace({ active }) {
   const paused = attempt?.status === 'PAUSED';
   const disabled = session.busy || session.conflict || expired || submitted || paused;
   const completed = allQuestions.filter(({ question }) => isAnswered(question, session.answers[question.id])).length;
-  const incorrectQuestions = allQuestions.flatMap(({ question }, index) => {
-    const state = resultState(attempt.results[question.id]);
-    return state && ['incorrect', 'partial'].includes(state.className) ? [{ question, index, state }] : [];
-  });
 
   useEffect(() => {
     if (!active || view !== 'attempt' || !attempt || paused) return;
@@ -325,7 +534,6 @@ export function ExamWorkspace({ active }) {
           </>
         )}
       </div>
-      <DisplaySettings prefs={prefs} setPrefs={setPrefs} />
     </div>
 
     {draftNotice && <div className="exam-error" role="alert">{draftNotice}
@@ -378,6 +586,19 @@ export function ExamWorkspace({ active }) {
                 <option value="done">Đã làm</option>
                 <option value="new">Chưa làm</option>
               </select>
+              <button
+                type="button"
+                className="button-secondary"
+                disabled={busy}
+                onClick={() => action(async () => {
+                  const synced = await examRequest('/api/exams/sync', undefined, 'POST');
+                  setExams(synced);
+                  setHistory(await examRequest('/api/exam-attempts'));
+                  setNotice(`Đã đồng bộ thư viện (${synced.length} đề).`);
+                })}
+              >
+                Đồng bộ
+              </button>
             </div>
 
             <div className="exam-library-header">
@@ -409,6 +630,8 @@ export function ExamWorkspace({ active }) {
                     <div className="exam-row-main">
                       <div className="exam-row-top">
                         <span className={`exam-kind-tag ${kind.className}`} lang="ja">{kind.tag}</span>
+                        {exam.level && <span className="exam-level-badge">{exam.level}</span>}
+                        {exam.hasMedia && <span className="exam-media-badge">Hình/Bảng</span>}
                         <span className="exam-row-version">v{exam.version}</span>
                       </div>
                       <h3>{exam.title}</h3>
@@ -455,6 +678,12 @@ export function ExamWorkspace({ active }) {
                   <span className={`exam-kind-tag ${classifyExamKind(activeExam).className}`} lang="ja">
                     {classifyExamKind(activeExam).tag}
                   </span>
+                  {activeExam.level && <span className="exam-level-badge">{activeExam.level}</span>}
+                  {activeExam.scope && (
+                    <span className="exam-scope-badge">
+                      {activeExam.scope.mode === 'learned' ? 'Theo bài đã học' : activeExam.scope.mode === 'lessons' ? `Bài ${activeExam.scope.lessons?.join(', ') || ''}` : `Chuẩn ${activeExam.scope.level}`}
+                    </span>
+                  )}
                   <span className="exam-tag">Phiên bản {activeExam.version}</span>
                 </div>
 
@@ -495,6 +724,35 @@ export function ExamWorkspace({ active }) {
                     </button>
                   ))}
                   <a className="exam-export-link" href={`/api/exams/${activeExam.id}/export`} download>Xuất JSON</a>
+                  {confirmArchiveId === activeExam.id ? (
+                    <span className="exam-archive-confirm">
+                      <button
+                        type="button"
+                        className="exam-danger-btn"
+                        disabled={busy}
+                        onClick={() => action(async () => {
+                          await examRequest(`/api/exams/${activeExam.id}`, undefined, 'DELETE');
+                          setConfirmArchiveId(null);
+                          setSetup(null);
+                          await refreshLibrary();
+                          setNotice('Đã ẩn đề khỏi thư viện.');
+                        })}
+                      >
+                        Xác nhận xóa
+                      </button>
+                      <button type="button" className="text-button" onClick={() => setConfirmArchiveId(null)}>Hủy</button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-button exam-archive-btn"
+                      disabled={busy || (activeExamSummary?.activeDrafts.length > 0)}
+                      title={activeExamSummary?.activeDrafts.length > 0 ? 'Không thể xóa đề khi đang có bài làm dở' : 'Ẩn đề khỏi thư viện'}
+                      onClick={() => setConfirmArchiveId(activeExam.id)}
+                    >
+                      Xóa đề
+                    </button>
+                  )}
                 </div>
 
                 {activeExamSummary && activeExamSummary.recent.length > 0 && (
@@ -551,13 +809,15 @@ export function ExamWorkspace({ active }) {
           <h2>Sinh đề cho những lần sau</h2>
           <p className="exam-muted">Tải mẫu, schema và prompt để yêu cầu AI sinh đúng định dạng này.</p>
           <div className="exam-resource-links">
-            <a href="/exams/exam-template.json" download>Tải đề JSON mẫu</a>
+            <a href="/exams/library/jlpt-n5-sample-v2.json" download>Tải đề mẫu JLPT N5 v2 (bảng, SVG, ★)</a>
+            <a href="/exams/exam-template.json" download>Tải đề JSON mẫu v1</a>
             <a href="/exams/vocab-template.json" download>Tải mẫu từ vựng</a>
-            <a href="/exams/exam.schema.json" download>Tải JSON Schema v1</a>
+            <a href="/exams/exam.schema.json" download>Tải JSON Schema v1/v2</a>
             <a href="/exams/generate-exam-prompt.txt" download>Tải prompt sinh đề</a>
           </div>
           <div className="exam-inline">
             <button className="button-secondary" disabled={busy} onClick={() => action(async () => { const r = await fetch('/exams/exam-template.json'); if (!r.ok) throw new Error('Không tải được đề mẫu.'); updateText(await r.text()); })}>Nạp đề mẫu vào ô nhập</button>
+            <button className="button-secondary" disabled={busy} onClick={() => action(async () => { const r = await fetch('/exams/library/jlpt-n5-sample-v2.json'); if (!r.ok) throw new Error('Không tải được đề mẫu v2.'); updateText(await r.text()); })}>Nạp đề N5 v2</button>
             <button className="button-secondary" disabled={busy} onClick={() => action(async () => { const r = await fetch('/exams/generate-exam-prompt.txt'); if (!r.ok) throw new Error('Không tải được prompt.'); const value = await r.text(); try { await navigator.clipboard.writeText(value); setNotice('Đã sao chép prompt sinh đề.'); } catch { download('prompt-sinh-de.txt', value, 'text/plain'); setNotice('Đã tải prompt vì trình duyệt không cho sao chép.'); } })}>Sao chép prompt</button>
           </div>
           <p className="exam-muted exam-import-note">Trắc nghiệm và điền từ được tự chấm. Câu dài hiện đáp án tham khảo, không tính vào điểm tự động.</p>
@@ -632,6 +892,7 @@ export function ExamWorkspace({ active }) {
     {/* VIEW 4 & 5: ATTEMPT / RESULT (Sticky JLPT Exam Booklet) */}
     {view === 'attempt' && attempt && currentItem && <div key="attempt" className="view-stage">
       <div className="exam-attempt-bar">
+        <div className="jp-wagara-strip jp-motif exam-bar-wagara" aria-hidden="true" />
         <div className="exam-attempt-title">
           <h2>{attempt.document.title}</h2>
           <p>{modeLabel(attempt.feedbackMode)} · {submitted ? `Đã nộp ${date(attempt.submittedAt)}` : `Đã trả lời ${completed}/${allQuestions.length} câu`}</p>
@@ -674,56 +935,64 @@ export function ExamWorkspace({ active }) {
       )}
 
       {submitted && (
-        <div className="exam-result-summary" aria-label="Kết quả bài kiểm tra">
-          <div>
-            <span>Điểm tự động</span>
-            <strong>{attempt.metrics.maxScore ? `${attempt.metrics.score} / ${attempt.metrics.maxScore}` : 'Không có câu tính điểm'}</strong>
+        <>
+          <div className="exam-result-summary" aria-label="Kết quả bài kiểm tra">
+            <div>
+              <span>Điểm tự động</span>
+              <strong>{attempt.metrics.maxScore ? `${attempt.metrics.score} / ${attempt.metrics.maxScore}` : 'Không có câu tính điểm'}</strong>
+            </div>
+            <div>
+              <span>Đơn vị trả lời đúng</span>
+              <strong>{attempt.metrics.correctUnits}/{attempt.metrics.totalUnits}{attempt.metrics.totalUnits > 0 && ` · ${attempt.metrics.correctPercent}%`}</strong>
+            </div>
+            <div>
+              <span>Tự luận đã viết</span>
+              <strong>{attempt.metrics.answeredEssays}/{attempt.metrics.essayCount}</strong>
+              <small>Không tính trong điểm tự động</small>
+            </div>
+            <div className="exam-score-stamp-wrap">
+              <ScoreStamp pass={passScore} />
+            </div>
+            {attempt.metrics.maxScore > 0 && (
+              <div className="exam-score-track" aria-hidden="true">
+                <div className={passScore ? 'is-pass' : 'is-review'} style={{ width: `${attempt.metrics.correctPercent || 0}%` }} />
+              </div>
+            )}
           </div>
-          <div>
-            <span>Đơn vị trả lời đúng</span>
-            <strong>{attempt.metrics.correctUnits}/{attempt.metrics.totalUnits}{attempt.metrics.totalUnits > 0 && ` · ${attempt.metrics.correctPercent}%`}</strong>
-          </div>
-          <div>
-            <span>Tự luận đã viết</span>
-            <strong>{attempt.metrics.answeredEssays}/{attempt.metrics.essayCount}</strong>
-            <small>Không tính trong điểm tự động</small>
-          </div>
-          <div className="exam-score-stamp-wrap">
-            <ScoreStamp pass={passScore} />
-          </div>
-          {attempt.metrics.maxScore > 0 && (
-            <div className="exam-score-track" aria-hidden="true">
-              <div className={passScore ? 'is-pass' : 'is-review'} style={{ width: `${attempt.metrics.correctPercent || 0}%` }} />
+          {attempt.metrics.categories?.length > 0 && (
+            <div className="exam-category-scores" aria-label="Điểm theo phần">
+              {attempt.metrics.categories.map(cat => (
+                <div key={cat.id} className="exam-category-cell">
+                  <span lang="ja">{cat.label || CATEGORY_LABELS[cat.id] || cat.id}</span>
+                  <strong>{cat.score}/{cat.maxScore}{cat.totalUnits > 0 ? ` · ${cat.correctPercent}%` : ''}</strong>
+                </div>
+              ))}
             </div>
           )}
-        </div>
-      )}
-
-      {submitted && incorrectQuestions.length > 0 && (
-        <section className="exam-review" aria-label="Câu trả lời chưa đúng">
-          <h3>Câu cần xem lại <span>{incorrectQuestions.length}</span></h3>
-          <p>Bấm vào câu để xem bài làm, đáp án và giải thích. Bao gồm câu đúng một phần và câu bỏ trống.</p>
-          <div className="exam-review-list">
-            {incorrectQuestions.map(({ question, index, state }) => (
-              <button
-                key={question.id}
-                className={`exam-review-item ${state.className}`}
-                onClick={() => {
-                  selectQuestion(index);
-                  requestAnimationFrame(() => {
-                    questionPanel.current?.focus();
-                    questionPanel.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-                  });
-                }}
-              >
-                <strong>Câu {index + 1} · {state.label}</strong>
-                <span className="exam-paper exam-review-prompt">
-                  <ExamContent value={question.prompt} furigana={prefs.furigana} blank={() => '____'} />
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
+          {attempt.diagnosis?.weakTargets?.length > 0 && (
+            <div className="exam-diagnosis-strip" aria-label="Điểm kiến thức cần ôn lại">
+              <span className="exam-diagnosis-label">Điểm kiến thức cần ôn lại</span>
+              <div className="exam-diagnosis-chips">
+                {attempt.diagnosis.weakTargets.map((t, idx) => (
+                  <button
+                    key={t.entryId || `${t.kind}-${t.title}-${idx}`}
+                    type="button"
+                    className="exam-diagnosis-chip"
+                    onClick={() => {
+                      const firstNum = t.questionNumbers?.[0];
+                      if (firstNum >= 1 && firstNum <= allQuestions.length) selectQuestion(firstNum - 1);
+                    }}
+                    title={t.meaningVi || t.title}
+                  >
+                    <span className="exam-diagnosis-kind">{t.kind === 'GRAMMAR' ? '文法' : '語彙'}{t.lesson ? ` L${t.lesson}` : ''}</span>
+                    <strong>{t.title}</strong>
+                    {t.questionNumbers?.length > 0 && <span className="exam-diagnosis-q">Câu {t.questionNumbers.join(', ')}</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {confirmSubmit && !submitted && !paused && (
@@ -734,17 +1003,29 @@ export function ExamWorkspace({ active }) {
         </div>
       )}
 
-      {!paused && (
+      {!paused && (() => {
+        const hasContext = Boolean(currentItem.section.passage || currentItem.section.media);
+        return (
         <div className="exam-taking-layout">
           <div className="exam-question-body" key={currentItem.question.id}>
             <div className="exam-section-heading"><span>{currentItem.section.title}</span></div>
-            <div className={`exam-paper-grid ${currentItem.section.passage ? 'has-passage' : ''}`}>
-              {currentItem.section.passage && (
+            <div className={`exam-paper-grid ${hasContext ? 'has-passage' : ''}`}>
+              {hasContext && (
                 <div className="exam-passage">
-                  <h3>Đoạn đọc</h3>
-                  <div className="exam-paper">
-                    <ExamContent value={currentItem.section.passage} furigana={prefs.furigana} />
+                  <div className="exam-passage-head">
+                    <h3>{currentItem.section.passage ? 'Đoạn đọc' : 'Tư liệu tham khảo'}</h3>
+                    <span className="jp-motif exam-passage-kanji" aria-hidden="true" lang="ja">
+                      {currentItem.section.passage ? '読解本文' : '資料・案内'}
+                    </span>
                   </div>
+                  {currentItem.section.passage && (
+                    <div className="exam-paper">
+                      <ExamContent value={currentItem.section.passage} furigana={prefs.furigana} />
+                    </div>
+                  )}
+                  {currentItem.section.media && (
+                    <ExamMedia media={currentItem.section.media} furigana={prefs.furigana} onZoom={setZoomImage} />
+                  )}
                 </div>
               )}
               {(() => {
@@ -752,18 +1033,31 @@ export function ExamWorkspace({ active }) {
                 const result = attempt.results[q.id];
                 const locked = disabled || Boolean(result);
                 const answer = session.answers[q.id];
+                const hasMediaOptions = q.type === 'single_choice' && q.options.some(o => Boolean(o.media));
+                const showStarPad = q.type === 'single_choice' && q.mondai === 'star_order' && q.options.length === 4;
                 const inputBlank = id => <BlankAnswer aria-label={`Câu ${current + 1}, ô ${q.blanks.findIndex(b => b.id === id) + 1}`} autoComplete="off" spellCheck="false" disabled={locked} value={answer?.[id] || ''} state={result?.blanks?.[id] ? result.blanks[id].correct ? 'correct' : 'incorrect' : undefined}
                   onCompositionStart={() => { composing.current = true; clearTimeout(session.timer); }} onCompositionEnd={e => { composing.current = false; session.edit(q.id, { ...session.answers[q.id], [id]: e.currentTarget.value }); }}
                   onChange={e => { session.edit(q.id, { ...session.answers[q.id], [id]: e.target.value }); if (composing.current) clearTimeout(session.timer); }} />;
                 return (
-                  <article className="exam-panel exam-question" ref={questionPanel} tabIndex={-1} aria-label={`Câu ${current + 1}`}>
+                  <article className="exam-panel exam-question" aria-label={`Câu ${current + 1}`}>
+                    <div className="jp-wagara-strip jp-motif exam-wagara" aria-hidden="true" />
+                    <div className="exam-inner-frame jp-motif" aria-hidden="true" />
+                    <div className="exam-question-spine jp-motif" aria-hidden="true">
+                      <div className="jp-tategaki exam-question-tategaki">試験問題</div>
+                    </div>
                     <div className="jp-shiori jp-motif" aria-hidden="true" />
                     <span className="jp-tonbo tl jp-motif" aria-hidden="true" />
                     <span className="jp-tonbo tr jp-motif" aria-hidden="true" />
                     <span className="jp-tonbo bl jp-motif" aria-hidden="true" />
                     <span className="jp-tonbo br jp-motif" aria-hidden="true" />
+                    <span className="exam-question-watermark jp-motif" aria-hidden="true" lang="ja">
+                      {hasContext ? '読' : '問'}
+                    </span>
                     <div className="exam-question-heading">
-                      <h3>Câu {current + 1}<span>{TYPE_LABEL[q.type]}</span></h3>
+                      <h3>
+                        <span className="exam-question-daiji jp-motif" aria-hidden="true" lang="ja">第{String(current + 1).padStart(2, '0')}問</span>
+                        Câu {current + 1}<span>{showStarPad ? '★ 並べ替え' : TYPE_LABEL[q.type]}</span>
+                      </h3>
                       <button
                         disabled={disabled}
                         className={`button-secondary ${session.flagged.includes(q.id) ? 'is-flagged' : ''}`}
@@ -778,14 +1072,41 @@ export function ExamWorkspace({ active }) {
                         <ExamContent value={q.prompt} furigana={prefs.furigana} blank={q.type === 'fill_blank' ? inputBlank : undefined} />
                         {q.promptTranslationEn && <p className="exam-prompt-translation" lang="en">{q.promptTranslationEn}</p>}
                       </div>
+                      {q.media && (
+                        <ExamMedia media={q.media} furigana={prefs.furigana} onZoom={setZoomImage} />
+                      )}
+                      {showStarPad && (
+                        <StarOrderScratchpad
+                          question={q}
+                          slots={starDrafts[q.id]}
+                          locked={locked}
+                          furigana={prefs.furigana}
+                          onPlace={(slotIdx, optId) => {
+                            if (slotIdx < 0 || slotIdx > 3) return;
+                            const next = [...(starDrafts[q.id] || [null, null, null, null])];
+                            next[slotIdx] = optId;
+                            setStarDrafts(prev => ({ ...prev, [q.id]: next }));
+                            if (slotIdx === 2 && !locked) session.edit(q.id, optId);
+                          }}
+                          onClearSlot={slotIdx => {
+                            const next = [...(starDrafts[q.id] || [null, null, null, null])];
+                            next[slotIdx] = null;
+                            setStarDrafts(prev => ({ ...prev, [q.id]: next }));
+                          }}
+                          onReset={() => setStarDrafts(prev => ({ ...prev, [q.id]: [null, null, null, null] }))}
+                        />
+                      )}
                       {q.type === 'single_choice' && (
-                        <fieldset className="exam-options" disabled={locked}>
+                        <fieldset className={`exam-options${hasMediaOptions ? ' has-media-grid' : ''}`} disabled={locked}>
                           <legend className="sr-only">Chọn đáp án câu {current + 1}</legend>
                           {q.options.map((option, i) => (
                             <label key={option.id} className={`${answer === option.id ? 'selected' : ''} ${result?.correctOptionId === option.id ? 'correct' : ''} ${result?.correct === false && answer === option.id ? 'incorrect' : ''}`}>
                               <input type="radio" name={`exam-${attempt.id}-${q.id}`} checked={answer === option.id} onChange={() => session.edit(q.id, option.id)} />
                               <span className="exam-option-letter">{String.fromCharCode(65 + i)}</span>
-                              <span><ExamContent value={option.text} furigana={prefs.furigana} /></span>
+                              <span className="exam-option-body">
+                                {option.media && <ExamMedia media={option.media} furigana={prefs.furigana} compact />}
+                                <span className="exam-option-text"><ExamContent value={option.text} furigana={prefs.furigana} /></span>
+                              </span>
                             </label>
                           ))}
                         </fieldset>
@@ -818,8 +1139,9 @@ export function ExamWorkspace({ active }) {
           </div>
 
           <div className="exam-map-rail">
+            <div className="jp-wagara-strip jp-motif exam-bar-wagara" aria-hidden="true" />
             <div className="exam-map-rail-head">
-              <h3>Phiếu câu hỏi</h3>
+              <h3>Phiếu câu hỏi <span className="exam-map-kanji jp-motif" aria-hidden="true" lang="ja">解答用紙</span></h3>
               <span>{completed}/{allQuestions.length}</span>
             </div>
             <div className="exam-map-filters" role="group" aria-label="Lọc câu trên phiếu">
@@ -866,7 +1188,18 @@ export function ExamWorkspace({ active }) {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>}
+
+    {zoomImage && (
+      <div className="exam-lightbox" role="dialog" aria-modal="true" aria-label={zoomImage.alt} onClick={() => setZoomImage(null)}>
+        <div className="exam-lightbox-panel" onClick={e => e.stopPropagation()}>
+          <button type="button" className="button-secondary exam-lightbox-close" onClick={() => setZoomImage(null)}>Đóng</button>
+          <img src={zoomImage.src} alt={zoomImage.alt} />
+          {zoomImage.caption && <p className="exam-paper"><ExamContent value={zoomImage.caption} furigana={prefs.furigana} /></p>}
+        </div>
+      </div>
+    )}
   </section>;
 }

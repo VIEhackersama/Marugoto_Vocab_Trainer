@@ -6,6 +6,7 @@ import { BackendStatusBanner } from './components/BackendStatusBanner.jsx';
 import { DialogFrame } from './components/DialogFrame.jsx';
 import { Icon } from './components/Icon.jsx';
 import { BunproWorkspace } from './components/BunproWorkspace.jsx';
+import { displayPreferences } from './exams/examSession.js';
 import {
   BACKEND_OFFLINE_EVENT,
   BACKEND_RECOVERED_EVENT,
@@ -64,6 +65,13 @@ function App() {
       return true;
     }
   });
+  const [examPrefs, setExamPrefs] = useState(() => {
+    try {
+      return displayPreferences(JSON.parse(localStorage.getItem('marugoto_exam_display') || '{}'));
+    } catch {
+      return displayPreferences();
+    }
+  });
 
   // Backup & Restore dialog state
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
@@ -74,6 +82,7 @@ function App() {
   // Backend supervisor & lifecycle status state
   const [supervisorState, setSupervisorState] = useState(null);
   const [directHeartbeatFailures, setDirectHeartbeatFailures] = useState(0);
+  const [directHeartbeatOk, setDirectHeartbeatOk] = useState(false);
   const [recoveredUntil, setRecoveredUntil] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [restartingNow, setRestartingNow] = useState(false);
@@ -81,6 +90,7 @@ function App() {
   const serverOffsetRef = useRef(0);
   const latestSupStateRef = useRef(null);
   const directFailuresRef = useRef(0);
+  const directOkRef = useRef(false);
   const prevPhaseRef = useRef('healthy');
   const pollRef = useRef(null);
   const restartTimerRef = useRef(null);
@@ -98,6 +108,10 @@ function App() {
     else delete document.documentElement.dataset.motifs;
     try { localStorage.setItem('marugoto_nihon_motifs', nihonMotifs ? 'on' : 'off'); } catch {}
   }, [nihonMotifs]);
+
+  useEffect(() => {
+    try { localStorage.setItem('marugoto_exam_display', JSON.stringify(examPrefs)); } catch {}
+  }, [examPrefs]);
 
   // Lifecycle heartbeat, supervisor status polling, and automatic shutdown on tab close
   useEffect(() => {
@@ -150,9 +164,13 @@ function App() {
 
         const apiOk = apiResult.status === 'fulfilled' && Boolean(apiResult.value?.ok);
         if (apiOk) {
+          directOkRef.current = true;
+          setDirectHeartbeatOk(true);
           directFailuresRef.current = 0;
           setDirectHeartbeatFailures(0);
         } else {
+          directOkRef.current = false;
+          setDirectHeartbeatOk(false);
           directFailuresRef.current += 1;
           setDirectHeartbeatFailures(directFailuresRef.current);
         }
@@ -163,6 +181,7 @@ function App() {
         const derived = deriveBackendUiStatus({
           supervisorState: latestSupStateRef.current,
           directHeartbeatFailures: directFailuresRef.current,
+          directHeartbeatOk: directOkRef.current,
           nowMs: adjustedNow,
           recoveredUntil: 0,
         });
@@ -269,6 +288,7 @@ function App() {
   const backendStatus = deriveBackendUiStatus({
     supervisorState,
     directHeartbeatFailures,
+    directHeartbeatOk,
     nowMs,
     recoveredUntil,
   });
@@ -320,7 +340,11 @@ function App() {
         </div>
         {visitedExams && (
           <Suspense fallback={tab === 'exams' ? <WorkspaceFallback /> : null}>
-            <ExamWorkspace key={`exams-${dataVersion}`} active={tab === 'exams'} />
+            <ExamWorkspace
+              key={`exams-${dataVersion}`}
+              active={tab === 'exams'}
+              displayPrefs={examPrefs}
+            />
           </Suspense>
         )}
         {tab === 'grammar' && (
@@ -338,6 +362,8 @@ function App() {
                 onChangeTheme={(v) => setTheme(v === 'sumi' ? 'sumi' : 'washi')}
                 nihonMotifs={nihonMotifs}
                 onToggleNihonMotifs={setNihonMotifs}
+                examPrefs={examPrefs}
+                onChangeExamPrefs={setExamPrefs}
                 onBackup={openBackup}
               />
             </Suspense>

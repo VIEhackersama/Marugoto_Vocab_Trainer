@@ -1,70 +1,270 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Marugoto Exam JSON v1",
+  "title": "Marugoto Exam JSON v1/v2",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "id", "title", "sections"],
   "properties": {
-    "schemaVersion": {"const": 1},
+    "schemaVersion": {"enum": [1, 2]},
     "id": {"$ref": "#/$defs/id"},
     "title": {"$ref": "#/$defs/text"},
     "description": {"$ref": "#/$defs/content"},
     "instructions": {"$ref": "#/$defs/content"},
     "timeLimitMinutes": {"type": "integer", "minimum": 1, "maximum": 1440},
+    "level": {"enum": ["N5", "N4", "MIXED"]},
+    "examKind": {"enum": ["jlpt_mock", "vocab", "grammar", "reading", "custom"]},
+    "scope": {"$ref": "#/$defs/scope"},
     "sections": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"$ref": "#/$defs/section"}}
   },
   "$defs": {
     "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$", "not": {"enum": ["constructor", "prototype"]}},
     "text": {"type": "string", "minLength": 1, "maxLength": 200000, "pattern": "\\S"},
     "points": {"type": "integer", "minimum": 1, "maximum": 100000, "default": 1},
+    "mondai": {
+      "enum": [
+        "kanji_reading",
+        "orthography",
+        "context_vocab",
+        "paraphrase",
+        "grammar_choice",
+        "star_order",
+        "text_grammar",
+        "reading_short",
+        "reading_medium",
+        "info_retrieval",
+        "vocab_recall",
+        "conjugation",
+        "writing"
+      ]
+    },
+    "difficulty": {"enum": ["basic", "contextual", "trap"]},
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "level"],
+      "properties": {
+        "mode": {"enum": ["learned", "lessons", "full"]},
+        "level": {"enum": ["N5", "N4", "MIXED"]},
+        "lessons": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "integer", "minimum": 1, "maximum": 200}},
+        "note": {"$ref": "#/$defs/text"}
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["surface"],
+      "properties": {
+        "entryId": {"$ref": "#/$defs/id"},
+        "kind": {"enum": ["VOCAB", "GRAMMAR"]},
+        "surface": {"$ref": "#/$defs/text"},
+        "reading": {"$ref": "#/$defs/text"},
+        "lesson": {"type": "integer", "minimum": 1, "maximum": 200}
+      }
+    },
     "content": {
       "oneOf": [
         {"$ref": "#/$defs/text"},
-        {"type": "array", "minItems": 1, "maxItems": 10000, "items": {
-          "type": "object", "additionalProperties": false, "required": ["text"],
-          "properties": {"text": {"$ref": "#/$defs/text"}, "reading": {"$ref": "#/$defs/text"}}
-        }}
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text"],
+            "properties": {
+              "text": {"$ref": "#/$defs/text"},
+              "reading": {"$ref": "#/$defs/text"},
+              "underline": {"type": "boolean"},
+              "bold": {"type": "boolean"},
+              "star": {"type": "boolean"}
+            }
+          }
+        }
+      ]
+    },
+    "noticeField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "value"],
+      "properties": {
+        "label": {"$ref": "#/$defs/content"},
+        "value": {"$ref": "#/$defs/content"}
+      }
+    },
+    "noticeMedia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "anyOf": [
+        {"required": ["title"]},
+        {"required": ["body"]},
+        {"required": ["fields"]}
+      ],
+      "properties": {
+        "kind": {"const": "notice"},
+        "title": {"$ref": "#/$defs/content"},
+        "subtitle": {"$ref": "#/$defs/content"},
+        "body": {"$ref": "#/$defs/content"},
+        "fields": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"$ref": "#/$defs/noticeField"}},
+        "footer": {"$ref": "#/$defs/content"}
+      }
+    },
+    "tableMedia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "rows"],
+      "properties": {
+        "kind": {"const": "table"},
+        "caption": {"$ref": "#/$defs/content"},
+        "headers": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/content"}},
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "items": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/content"}}
+        },
+        "note": {"$ref": "#/$defs/content"}
+      }
+    },
+    "svgMedia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "svg", "alt"],
+      "properties": {
+        "kind": {"const": "svg"},
+        "svg": {"type": "string", "minLength": 1, "maxLength": 64000, "pattern": "\\S"},
+        "alt": {"type": "string", "minLength": 1, "maxLength": 1000, "pattern": "\\S"},
+        "caption": {"$ref": "#/$defs/content"},
+        "maxWidth": {"type": "integer", "minimum": 120, "maximum": 900}
+      }
+    },
+    "imageMedia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "src", "alt"],
+      "properties": {
+        "kind": {"const": "image"},
+        "src": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500000,
+          "pattern": "^(/exams/assets/[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*\\.(?:png|jpg|jpeg|webp|svg)|data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "alt": {"type": "string", "minLength": 1, "maxLength": 1000, "pattern": "\\S"},
+        "caption": {"$ref": "#/$defs/content"},
+        "maxWidth": {"type": "integer", "minimum": 120, "maximum": 900}
+      }
+    },
+    "mediaBlock": {
+      "oneOf": [
+        {"$ref": "#/$defs/noticeMedia"},
+        {"$ref": "#/$defs/tableMedia"},
+        {"$ref": "#/$defs/svgMedia"},
+        {"$ref": "#/$defs/imageMedia"}
+      ]
+    },
+    "media": {
+      "oneOf": [
+        {"$ref": "#/$defs/mediaBlock"},
+        {"type": "array", "minItems": 1, "maxItems": 4, "items": {"$ref": "#/$defs/mediaBlock"}}
       ]
     },
     "section": {
-      "type": "object", "additionalProperties": false, "required": ["id", "title", "questions"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "questions"],
       "properties": {
-        "id": {"$ref": "#/$defs/id"}, "title": {"$ref": "#/$defs/text"},
-        "instructions": {"$ref": "#/$defs/content"}, "passage": {"$ref": "#/$defs/content"},
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"$ref": "#/$defs/text"},
+        "instructions": {"$ref": "#/$defs/content"},
+        "category": {"enum": ["moji_goi", "bunpo_dokkai", "writing"]},
+        "passage": {"$ref": "#/$defs/content"},
+        "media": {"$ref": "#/$defs/media"},
         "questions": {"type": "array", "minItems": 1, "maxItems": 1000, "items": {"oneOf": [{"$ref": "#/$defs/choice"}, {"$ref": "#/$defs/fill"}, {"$ref": "#/$defs/essay"}]}}
       }
     },
     "choice": {
-      "type": "object", "additionalProperties": false, "required": ["id", "type", "prompt", "explanation", "options", "correctOptionId"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "prompt", "explanation", "options", "correctOptionId"],
       "properties": {
-        "id": {"$ref": "#/$defs/id"}, "type": {"const": "single_choice"}, "prompt": {"$ref": "#/$defs/content"},
+        "id": {"$ref": "#/$defs/id"},
+        "type": {"const": "single_choice"},
+        "prompt": {"$ref": "#/$defs/content"},
         "promptTranslationEn": {"$ref": "#/$defs/text", "description": "Full English prompt translation, displayed below Japanese in smaller text."},
-        "explanation": {"$ref": "#/$defs/content"}, "points": {"$ref": "#/$defs/points"}, "correctOptionId": {"$ref": "#/$defs/id"},
-        "options": {"type": "array", "minItems": 2, "maxItems": 20, "items": {
-          "type": "object", "additionalProperties": false, "required": ["id", "text"],
-          "properties": {"id": {"$ref": "#/$defs/id"}, "text": {"$ref": "#/$defs/content"}}
-        }}
+        "explanation": {"$ref": "#/$defs/content"},
+        "points": {"$ref": "#/$defs/points"},
+        "correctOptionId": {"$ref": "#/$defs/id"},
+        "media": {"$ref": "#/$defs/media"},
+        "mondai": {"$ref": "#/$defs/mondai"},
+        "difficulty": {"$ref": "#/$defs/difficulty"},
+        "targets": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"$ref": "#/$defs/target"}},
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "text"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "text": {"$ref": "#/$defs/content"},
+              "media": {"$ref": "#/$defs/mediaBlock"}
+            }
+          }
+        }
       }
     },
     "fill": {
-      "type": "object", "additionalProperties": false, "required": ["id", "type", "prompt", "explanation", "blanks"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "prompt", "explanation", "blanks"],
       "properties": {
-        "id": {"$ref": "#/$defs/id"}, "type": {"const": "fill_blank"}, "prompt": {"$ref": "#/$defs/content"},
-        "promptTranslationEn": {"$ref": "#/$defs/text", "description": "Full English prompt translation, displayed below Japanese in smaller text."}, "explanation": {"$ref": "#/$defs/content"},
-        "blanks": {"type": "array", "minItems": 1, "maxItems": 100, "items": {
-          "type": "object", "additionalProperties": false, "required": ["id", "acceptedAnswers"],
-          "properties": {"id": {"$ref": "#/$defs/id"}, "acceptedAnswers": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"$ref": "#/$defs/text"}}, "points": {"$ref": "#/$defs/points"}}
-        }}
+        "id": {"$ref": "#/$defs/id"},
+        "type": {"const": "fill_blank"},
+        "prompt": {"$ref": "#/$defs/content"},
+        "promptTranslationEn": {"$ref": "#/$defs/text", "description": "Full English prompt translation, displayed below Japanese in smaller text."},
+        "explanation": {"$ref": "#/$defs/content"},
+        "media": {"$ref": "#/$defs/media"},
+        "mondai": {"$ref": "#/$defs/mondai"},
+        "difficulty": {"$ref": "#/$defs/difficulty"},
+        "targets": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"$ref": "#/$defs/target"}},
+        "blanks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "acceptedAnswers"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "acceptedAnswers": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"$ref": "#/$defs/text"}},
+              "points": {"$ref": "#/$defs/points"}
+            }
+          }
+        }
       }
     },
     "essay": {
-      "type": "object", "additionalProperties": false, "required": ["id", "type", "prompt", "explanation", "modelAnswer"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "prompt", "explanation", "modelAnswer"],
       "properties": {
-        "id": {"$ref": "#/$defs/id"}, "type": {"const": "essay"}, "prompt": {"$ref": "#/$defs/content"},
+        "id": {"$ref": "#/$defs/id"},
+        "type": {"const": "essay"},
+        "prompt": {"$ref": "#/$defs/content"},
         "promptTranslationEn": {"$ref": "#/$defs/text", "description": "Full English prompt translation, displayed below Japanese in smaller text."},
-        "explanation": {"$ref": "#/$defs/content"}, "modelAnswer": {"$ref": "#/$defs/content"}
+        "explanation": {"$ref": "#/$defs/content"},
+        "modelAnswer": {"$ref": "#/$defs/content"},
+        "media": {"$ref": "#/$defs/media"},
+        "mondai": {"$ref": "#/$defs/mondai"},
+        "difficulty": {"$ref": "#/$defs/difficulty"},
+        "targets": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"$ref": "#/$defs/target"}}
       }
     }
   },
-  "$comment": "Backend additionally checks IDs, option references, one placeholder per blank, placeholders not split between tokens, no reading on blank tokens, and a maximum of 1000 questions across sections."
+  "$comment": "Backend enforces strict v1 field allowlist when schemaVersion=1 (preserving canonical SHA-256 hashes), plus v2 rules for media (notice/table/sanitized SVG/local or data-URI image), table column parity, underline/bold/star tokens, no reading on underlined kanji_reading/orthography tokens, IDs, option references, placeholders, and max 1000 questions across sections."
 }

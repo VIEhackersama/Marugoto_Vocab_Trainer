@@ -4,6 +4,7 @@ export const BACKEND_RECOVERED_EVENT = 'marugoto:backend-recovered';
 export function deriveBackendUiStatus({
   supervisorState,
   directHeartbeatFailures = 0,
+  directHeartbeatOk = false,
   nowMs = Date.now(),
   recoveredUntil = 0,
 } = {}) {
@@ -18,6 +19,42 @@ export function deriveBackendUiStatus({
     : 0;
 
   if (managedBySupervisor) {
+    if (directHeartbeatOk && directHeartbeatFailures === 0) {
+      if (nowMs < recoveredUntil) {
+        return {
+          phase: 'recovered',
+          tone: 'ok',
+          showBanner: true,
+          headline: 'Đã kết nối lại máy chủ backend.',
+          detail: 'Bạn có thể tiếp tục học bình thường.',
+          countdownSec: 0,
+          restartCount: 0,
+          logTail: '',
+          managedBySupervisor,
+          canRestartNow: false,
+          canRetryConnect: false,
+          headerLabel: 'Cục bộ',
+          headerTone: 'ok',
+        };
+      }
+
+      return {
+        phase: 'healthy',
+        tone: 'ok',
+        showBanner: false,
+        headline: '',
+        detail: '',
+        countdownSec: 0,
+        restartCount,
+        logTail: '',
+        managedBySupervisor,
+        canRestartNow: false,
+        canRetryConnect: false,
+        headerLabel: 'Cục bộ',
+        headerTone: 'ok',
+      };
+    }
+
     if (backendState === 'starting') {
       return {
         phase: 'starting',
